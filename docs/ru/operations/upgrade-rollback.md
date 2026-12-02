@@ -45,10 +45,11 @@ Verify:
 | **v0.9.24** | No | Строки узлов в боковой панели закрашиваются так же, как карточки на dashboard: синим и красным |
 | **v0.9.25** | No | Страница AmneziaWG показывает узлы, которые идут через туннель, и может снять их /32 |
 | **v0.9.26** | No | Сохранение узла показывает отказ из-за endpoint AmneziaWG, а сам адрес сравнивается численно |
+| **v0.9.27** | No | Статус UFW читается в локали C, а root запускает ufw без sudo, поэтому активный фаервол не показывается как отсутствующий |
 
 When upgrading from pre-v0.9.0, ensure migrate completes — legacy inventory data purged.
 
-Pin image: `GHCR_IMAGE_TAG=v0.9.26` in `.env`.
+Pin image: `GHCR_IMAGE_TAG=v0.9.27` in `.env`.
 
 ## Rollback
 

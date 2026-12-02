@@ -20,6 +20,7 @@ import type { UfwDetectionResult } from "@/types/ufw";
 const emptyUfwState: UfwDetectionResult = {
   installed: false,
   active: false,
+  read: "missing",
   status: { installed: false, active: false, rawStatus: "" },
   rules: [],
   interfaces: [],

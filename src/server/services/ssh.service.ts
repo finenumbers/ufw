@@ -9,6 +9,7 @@ import {
   enableUfw,
   installUfw,
   loadUfwStatusAndRules,
+  ufwDetectionFromLoad,
 } from "@/lib/ufw/apply";
 import { collectInterfaceOptions, loadNetworkInterfaces } from "@/lib/ssh/interfaces";
 import type { UfwDetectionResult } from "@/types/ufw";
@@ -80,22 +81,9 @@ async function loadDetectionFromClient(
   password: string | undefined,
 ): Promise<UfwDetectionResult> {
   const loaded = await loadUfwStatusAndRules(client, password);
-  const installed = loaded.rawStatus.includes("Status:");
-  const rules = installed ? loaded.rules : [];
   const networkInterfaces = await loadNetworkInterfaces(client);
-  const interfaces = collectInterfaceOptions(networkInterfaces, rules);
-
-  return {
-    installed,
-    active: loaded.active,
-    status: {
-      installed,
-      active: loaded.active,
-      rawStatus: loaded.rawStatus,
-    },
-    rules,
-    interfaces,
-  };
+  const interfaces = collectInterfaceOptions(networkInterfaces, loaded.rules);
+  return ufwDetectionFromLoad(loaded, interfaces);
 }
 
 async function persistDiscoveredHostKey(

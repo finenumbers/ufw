@@ -237,7 +237,7 @@ export async function loadUfwStateAction(
     });
     await tracker.completeStep("detect");
 
-    if (state.installed && state.active) {
+    if (state.read === "active") {
       await tracker.addStep(semanticStep("load_ufw", "steps.load_ufw"));
       await tracker.addStep(semanticStep("draft_sync", "steps.draft_sync"));
       await refreshRemoteRules(serverId, auth.userId, tracker, state);
@@ -337,7 +337,7 @@ export async function installUfwAction(
     await tracker.completeStep("enable");
 
     const state = await detectUfwState(serverId);
-    if (!state.installed || !state.active) {
+    if (state.read !== "active") {
       const message = "UFW is not active after install and enable";
       await tracker.fail(
         { key: "messages.operation_failed", params: { error: message } },
@@ -415,7 +415,7 @@ export async function enableUfwAction(
     await tracker.completeStep("enable");
 
     const state = await detectUfwState(serverId);
-    if (!state.installed || !state.active) {
+    if (state.read !== "active") {
       const message = "UFW is not active after enable";
       await tracker.fail(
         { key: "messages.operation_failed", params: { error: message } },

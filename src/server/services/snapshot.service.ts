@@ -2,8 +2,10 @@ import { cache } from "react";
 
 import { db } from "@/lib/db";
 import { computeFingerprint } from "@/lib/ufw/fingerprint";
+import { readUfwStatusLine } from "@/lib/ufw/parser";
+import { snapshotBlockedReason } from "@/lib/ufw/read-state";
 import type { RuleCore } from "@/types/rule";
-import type { ParsedRemoteRule, UfwDetectionResult } from "@/types/ufw";
+import type { ParsedRemoteRule, UfwDetectionResult, UfwReadState } from "@/types/ufw";
 import { createAuditEvent } from "@/server/services/audit.service";
 import { detectUfwState, detectUfwStateWithoutQueue } from "@/server/services/ssh.service";
 
@@ -54,11 +56,28 @@ async function pruneOldSnapshots(serverId: string): Promise<void> {
   });
 }
 
+function readFromSnapshot(snapshot: {
+  ufwInstalled: boolean;
+  ufwActive: boolean;
+  rawStatus: string | null;
+}): UfwReadState {
+  const line = readUfwStatusLine(snapshot.rawStatus ?? "");
+  if (line === "active" || line === "inactive") return line;
+  if (snapshot.ufwInstalled && snapshot.ufwActive) return "active";
+  if (snapshot.ufwInstalled) return "inactive";
+  return "missing";
+}
+
 export async function persistSnapshotFromDetection(
   serverId: string,
   userId: string,
   detection: UfwDetectionResult,
 ): Promise<{ snapshotId: string; rulesCount: number }> {
+  const blocked = snapshotBlockedReason(detection.read);
+  if (blocked) {
+    throw new Error(blocked);
+  }
+
   const uniqueRules = dedupeDetectionRules(detection.rules);
 
   const snapshot = await db.serverSnapshot.create({
@@ -130,6 +149,7 @@ export function detectionFromSnapshot(
   return {
     installed: snapshot.ufwInstalled,
     active: snapshot.ufwActive,
+    read: readFromSnapshot(snapshot),
     status: {
       installed: snapshot.ufwInstalled,
       active: snapshot.ufwActive,

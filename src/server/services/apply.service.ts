@@ -6,13 +6,14 @@ import type { ApplyPreviewResult } from "@/types/apply";
 import type { UfwDetectionResult } from "@/types/ufw";
 import { db } from "@/lib/db";
 import { diffDesiredVsRemote } from "@/lib/ufw/diff";
+import { UFW_STATUS_UNREADABLE } from "@/lib/ufw/read-state";
 import {
   buildApplyPlan,
   hasApplyChanges,
   rebuildApplyPlanAtConfirm,
 } from "@/lib/ufw/plan";
 import { validateRulesForUfwApply } from "@/lib/ufw/commands";
-import { executeApplyPlan, loadUfwStatusAndRules } from "@/lib/ufw/apply";
+import { executeApplyPlan, loadUfwStatusAndRules, ufwDetectionFromLoad } from "@/lib/ufw/apply";
 import { collectInterfaceOptions, loadNetworkInterfaces } from "@/lib/ssh/interfaces";
 import { createAuditEvent } from "@/server/services/audit.service";
 import {
@@ -109,22 +110,12 @@ async function buildDetectionFromClient(
   password?: string,
 ): Promise<UfwDetectionResult> {
   const loaded = await loadUfwStatusAndRules(client, password);
-  const installed = loaded.rawStatus.includes("Status:");
-  const rules = installed ? loaded.rules : [];
   const networkInterfaces = await loadNetworkInterfaces(client);
-  const interfaces = collectInterfaceOptions(networkInterfaces, rules);
-
-  return {
-    installed,
-    active: loaded.active,
-    status: {
-      installed,
-      active: loaded.active,
-      rawStatus: loaded.rawStatus,
-    },
-    rules,
-    interfaces,
-  };
+  const interfaces = collectInterfaceOptions(
+    networkInterfaces,
+    loaded.read === "active" ? loaded.rules : [],
+  );
+  return ufwDetectionFromLoad(loaded, interfaces);
 }
 
 async function runDbOnlySave(
@@ -153,6 +144,8 @@ async function persistPartialApplyMetadata(
   userId: string,
   detection: UfwDetectionResult,
 ): Promise<void> {
+  if (detection.read !== "active") return;
+
   await persistSnapshotFromDetection(serverId, userId, detection);
 
   const snapshotRules = detectionRulesToSnapshotRuleRows(detection.rules);
@@ -254,6 +247,9 @@ async function runPostApplySync(
   await tracker.setPhase("snapshot", { key: "phases.snapshot" });
   await tracker.startStep("snapshot", semanticStep("snapshot", "steps.snapshot"));
   if (options?.detection) {
+    if (options.detection.read !== "active") {
+      throw new Error(UFW_STATUS_UNREADABLE);
+    }
     await persistSnapshotFromDetection(session.serverId, session.userId, options.detection);
   } else {
     const { captureSnapshot } = await import("@/server/services/snapshot.service");
@@ -412,6 +408,9 @@ export async function confirmApply(
       session.serverId,
       async (client, config) => {
         const initialDetection = await buildDetectionFromClient(client, config.password);
+        if (initialDetection.read !== "active" && initialDetection.read !== "inactive") {
+          throw new Error(UFW_STATUS_UNREADABLE);
+        }
         const plan = rebuildApplyPlanAtConfirm(desiredRows, initialDetection.rules);
 
         if (
@@ -644,13 +643,16 @@ export async function confirmApply(
   } catch (error) {
     const message = error instanceof Error ? error.message : "Apply failed";
 
-    if (message === APPLY_REMOTE_CHANGED) {
+    if (message === APPLY_REMOTE_CHANGED || message === UFW_STATUS_UNREADABLE) {
       await db.applySession.update({
         where: { id: sessionId },
         data: {
           status: "PENDING",
           confirmedAt: null,
-          errorMessage: "Remote UFW state changed since preview",
+          errorMessage:
+            message === UFW_STATUS_UNREADABLE
+              ? "UFW status could not be read"
+              : "Remote UFW state changed since preview",
         },
       });
       await tracker.fail(

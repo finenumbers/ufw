@@ -18,6 +18,7 @@ import {
 } from "@/server/services/draft.service";
 import { runForServer } from "@/lib/queue/queue-registry";
 import { semanticStep } from "@/server/services/operation-progress.service";
+import { assertUfwStatusAllowsPlan } from "@/lib/ufw/read-state";
 import { detectUfwState } from "@/server/services/ssh.service";
 
 type SnapshotRuleRow = {
@@ -386,5 +387,6 @@ function draftRulesToUnifiedRows(
 
 export async function getLiveRemoteParsedRules(serverId: string) {
   const detection = await detectUfwState(serverId);
+  assertUfwStatusAllowsPlan(detection);
   return detection.rules;
 }

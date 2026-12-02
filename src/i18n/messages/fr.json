@@ -187,6 +187,7 @@
     "refreshStatusHint": "Cliquez sur « Actualiser le statut » pour vérifier la connectivité SSH et l'état UFW sur le serveur.",
     "sshUnavailable": "SSH indisponible. Vérifiez l'hôte, les identifiants et que le serveur autorise les connexions depuis l'hôte de l'application.",
     "ufwNotInstalled": "UFW n'est pas installé sur ce serveur. Cliquez sur « Installer UFW » pour l'installer et l'activer.",
+    "statusUnreadable": "Impossible de lire l'état UFW. Sortie distante : {detail}",
     "installUfw": "Installer UFW",
     "installTitle": "Installer UFW ?",
     "installDescription": "UFW sera installé et activé sur le serveur distant via SSH.",

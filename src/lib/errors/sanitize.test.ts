@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { sanitizeRemoteOperationError, sanitizeSshClientError } from "@/lib/errors/sanitize";
+import {
+  sanitizeGenericClientError,
+  sanitizeRemoteOperationError,
+  sanitizeSshClientError,
+} from "@/lib/errors/sanitize";
 
 test("sanitizeSshClientError keeps an AmneziaWG removal message", () => {
   assert.equal(
@@ -52,6 +56,16 @@ test("sanitizeRemoteOperationError hides resolver and route command text", () =>
       SSH_SAVE_FAILURE,
     ),
     SSH_SAVE_FAILURE,
+  );
+});
+
+test("sanitizeGenericClientError keeps an unreadable UFW status", () => {
+  assert.equal(
+    sanitizeGenericClientError(
+      new Error("UFW status could not be read: Состояние: активен"),
+      "Preview failed",
+    ),
+    "UFW status could not be read: Состояние: активен",
   );
 });
 

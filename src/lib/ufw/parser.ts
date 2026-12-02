@@ -1,6 +1,6 @@
 import type { LogMode, RuleAction, RuleDirection } from "@prisma/client";
 import type { RuleCore } from "@/types/rule";
-import type { ParsedRemoteRule, UfwStatus } from "@/types/ufw";
+import type { ParsedRemoteRule } from "@/types/ufw";
 import {
   normalizeAction,
   normalizeAddress,
@@ -11,30 +11,18 @@ import {
 } from "@/lib/ufw/types";
 import { computeFingerprint } from "@/lib/ufw/fingerprint";
 
-function parseUfwStatusOutput(rawStatus: string): UfwStatus {
-  const lines = rawStatus.split("\n");
-  const statusLine = lines.find((line) => line.startsWith("Status:"));
-  const active = statusLine?.includes("active") ?? false;
+export function readUfwStatusLine(rawStatus: string): "active" | "inactive" | null {
+  if (!rawStatus) return null;
 
-  let defaultIncoming: string | undefined;
-  let defaultOutgoing: string | undefined;
-
-  for (const line of lines) {
-    if (line.includes("Default:")) {
-      const incomingMatch = line.match(/incoming '(\w+)'/i);
-      const outgoingMatch = line.match(/outgoing '(\w+)'/i);
-      defaultIncoming = incomingMatch?.[1];
-      defaultOutgoing = outgoingMatch?.[1];
-    }
+  for (const line of rawStatus.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("Status:")) continue;
+    if (/^Status:\s*inactive\b/i.test(trimmed)) return "inactive";
+    if (/^Status:\s*active\b/i.test(trimmed)) return "active";
+    return null;
   }
 
-  return {
-    installed: true,
-    active,
-    rawStatus,
-    defaultIncoming,
-    defaultOutgoing,
-  };
+  return null;
 }
 
 function stripRuleNumber(trimmed: string): { number?: number; content: string } {
@@ -357,19 +345,15 @@ export function parseUfwStatusAndRules(rawStatus: string): {
   active: boolean;
   rules: ParsedRemoteRule[];
 } {
-  if (!rawStatus || rawStatus.toLowerCase().includes("command not found")) {
+  const kind = readUfwStatusLine(rawStatus);
+  if (kind !== "active" && kind !== "inactive") {
     return { installed: false, active: false, rules: [] };
   }
 
-  if (!rawStatus.includes("Status:")) {
-    return { installed: false, active: false, rules: [] };
-  }
-
-  const status = parseUfwStatusOutput(rawStatus);
   return {
     installed: true,
-    active: status.active,
-    rules: parseNumberedRules(rawStatus),
+    active: kind === "active",
+    rules: kind === "active" ? parseNumberedRules(rawStatus) : [],
   };
 }
 
@@ -377,9 +361,6 @@ export function parseVerboseStatus(rawStatus: string): {
   installed: boolean;
   active: boolean;
 } {
-  if (rawStatus.toLowerCase().includes("command not found")) {
-    return { installed: false, active: false };
-  }
-  const status = parseUfwStatusOutput(rawStatus);
-  return { installed: true, active: status.active };
+  const parsed = parseUfwStatusAndRules(rawStatus);
+  return { installed: parsed.installed, active: parsed.active };
 }

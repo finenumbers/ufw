@@ -187,6 +187,7 @@
     "refreshStatusHint": "Click Refresh Status to check SSH connectivity and UFW state on the server.",
     "sshUnavailable": "SSH is unavailable. Check host, credentials, and that the server allows connections from the app host.",
     "ufwNotInstalled": "UFW is not installed on this server. Click Install UFW to install and enable it.",
+    "statusUnreadable": "UFW status could not be read. Remote output: {detail}",
     "installUfw": "Install UFW",
     "installTitle": "Install UFW?",
     "installDescription": "UFW will be installed and activated on the remote server via SSH.",

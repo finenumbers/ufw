@@ -1,8 +1,15 @@
 import { execSudo, combineExecOutput } from "@/lib/ssh/exec";
 import type { SshClient } from "@/lib/ssh/client";
 import { UFW_COMMANDS, buildAllowSshCommand } from "@/lib/ufw/commands";
-import { parseUfwStatusAndRules, parseVerboseStatus } from "@/lib/ufw/parser";
+import { parseUfwStatusAndRules, readUfwStatusLine } from "@/lib/ufw/parser";
+import {
+  classifyMissingStatus,
+  classifyParsedStatus,
+  flagsForRead,
+  outputLooksLikeUfwRules,
+} from "@/lib/ufw/read-state";
 import type { ApplyPlan } from "@/types/apply";
+import type { ParsedRemoteRule, UfwDetectionResult, UfwReadState } from "@/types/ufw";
 import { createChildLogger } from "@/lib/logger";
 
 const log = createChildLogger("ufw-apply");
@@ -158,106 +165,78 @@ async function detectUfwInstalled(
   }
 
   const pathResult = await client.exec(UFW_COMMANDS.checkInstalled);
-  return pathResult.stdout.trim() === "installed";
+  const pathLine = pathResult.stdout.trim().split(/\r?\n/).filter(Boolean).pop() ?? "";
+  return pathLine === "installed";
 }
 
-type UfwProbeResult = {
-  installed: boolean;
-  active: boolean;
+export type UfwLoadResult = {
   rawStatus: string;
+  read: UfwReadState;
+  rules: ParsedRemoteRule[];
 };
 
-async function probeUfwStatus(
-  client: SshClient,
-  sudoPassword?: string,
-): Promise<UfwProbeResult> {
-  const numberedResult = await execSudo(
-    client,
-    UFW_COMMANDS.statusNumbered,
-    sudoPassword,
-  );
-  const numberedOutput = combineExecOutput(numberedResult);
+function settledStatus(rawStatus: string): UfwLoadResult | null {
+  const line = readUfwStatusLine(rawStatus);
+  if (!line) return null;
 
-  if (numberedOutput.includes("Status:")) {
-    const parsed = parseUfwStatusAndRules(numberedOutput);
-    return {
-      installed: true,
-      active: parsed.active,
-      rawStatus: numberedOutput,
-    };
-  }
+  const rules = line === "active" ? parseUfwStatusAndRules(rawStatus).rules : [];
+  const read = classifyParsedStatus(rawStatus, rules, true);
+  if (read !== "active" && read !== "inactive") return null;
+  return { rawStatus, read, rules: read === "active" ? rules : [] };
+}
 
-  const verboseResult = await execSudo(
-    client,
-    UFW_COMMANDS.statusVerbose,
-    sudoPassword,
-  );
-  const verboseOutput = combineExecOutput(verboseResult);
-
-  if (verboseOutput.includes("Status:")) {
-    const parsed = parseVerboseStatus(verboseOutput);
-    return {
-      installed: true,
-      active: parsed.active,
-      rawStatus: verboseOutput,
-    };
-  }
-
-  const installed = await detectUfwInstalled(client, sudoPassword);
-  if (!installed) {
-    return {
-      installed: false,
-      active: false,
-      rawStatus: verboseOutput || numberedOutput || "UFW not installed",
-    };
-  }
-
-  return {
-    installed: true,
-    active: false,
-    rawStatus:
-      verboseOutput ||
-      numberedOutput ||
-      "UFW is installed but status could not be read (check sudo permissions).",
-  };
+function unreadableResult(rawStatus: string): UfwLoadResult {
+  log.warn({ rawStatus: rawStatus.slice(0, 500) }, "UFW status unreadable");
+  return { rawStatus, read: "unreadable", rules: [] };
 }
 
 export async function loadUfwStatusAndRules(
   client: SshClient,
   sudoPassword?: string,
-): Promise<{ rawStatus: string; active: boolean; rules: ReturnType<typeof parseUfwStatusAndRules>["rules"] }> {
+): Promise<UfwLoadResult> {
   const numberedRaw = await loadUfwRules(client, sudoPassword);
-  if (numberedRaw.includes("Status:")) {
-    const parsed = parseUfwStatusAndRules(numberedRaw);
-    return {
-      rawStatus: numberedRaw,
-      active: parsed.active,
-      rules: parsed.rules,
-    };
+  const numbered = settledStatus(numberedRaw);
+  if (numbered) return numbered;
+
+  const verboseResult = await execSudo(client, UFW_COMMANDS.statusVerbose, sudoPassword);
+  const verboseRaw = combineExecOutput(verboseResult);
+  const verbose = settledStatus(verboseRaw);
+  if (verbose) return verbose;
+
+  const rawStatus = verboseRaw || numberedRaw || "UFW not installed";
+  if (
+    (readUfwStatusLine(numberedRaw) === "active" &&
+      outputLooksLikeUfwRules(numberedRaw) &&
+      parseUfwStatusAndRules(numberedRaw).rules.length === 0) ||
+    (readUfwStatusLine(verboseRaw) === "active" &&
+      outputLooksLikeUfwRules(verboseRaw) &&
+      parseUfwStatusAndRules(verboseRaw).rules.length === 0)
+  ) {
+    return unreadableResult(rawStatus);
   }
 
-  const probe = await probeUfwStatus(client, sudoPassword);
-  if (!probe.installed) {
-    return { rawStatus: probe.rawStatus, active: false, rules: [] };
-  }
+  const binaryPresent = await detectUfwInstalled(client, sudoPassword);
+  const read = classifyMissingStatus(rawStatus, binaryPresent);
+  if (read === "unreadable") return unreadableResult(rawStatus);
+  return { rawStatus, read, rules: [] };
+}
 
-  const rules = parseUfwStatusAndRules(probe.rawStatus).rules;
-  if (rules.length > 0) {
-    return { rawStatus: probe.rawStatus, active: probe.active, rules };
-  }
-
-  const verboseResult = await execSudo(
-    client,
-    UFW_COMMANDS.statusVerbose,
-    sudoPassword,
-  );
-  const verboseOutput = combineExecOutput(verboseResult);
-  const parsed = parseUfwStatusAndRules(verboseOutput);
-
+export function ufwDetectionFromLoad(
+  loaded: UfwLoadResult,
+  interfaces: string[],
+): UfwDetectionResult {
+  const flags = flagsForRead(loaded.read);
   return {
-    rawStatus: verboseOutput || probe.rawStatus,
-    active: parsed.active || probe.active,
-    rules: parsed.rules,
+    installed: flags.installed,
+    active: flags.active,
+    read: loaded.read,
+    status: {
+      installed: flags.installed,
+      active: flags.active,
+      rawStatus: loaded.rawStatus,
+    },
+    rules: loaded.read === "active" ? loaded.rules : [],
+    interfaces,
   };
 }
 

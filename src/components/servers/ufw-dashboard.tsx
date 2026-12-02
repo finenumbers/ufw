@@ -106,6 +106,7 @@ export function UfwDashboard({
 
       setSshReachable(true);
       setState(result.state);
+      if (result.state.read === "unreadable") return;
       await onRulesRefresh();
       router.refresh();
     } finally {
@@ -162,8 +163,10 @@ export function UfwDashboard({
         } else {
           setSshReachable(true);
           setState(refreshResult.state);
-          await onRulesRefresh();
-          router.refresh();
+          if (refreshResult.state.read !== "unreadable") {
+            await onRulesRefresh();
+            router.refresh();
+          }
         }
       } else {
         setOperationError(result.message);
@@ -189,8 +192,10 @@ export function UfwDashboard({
         } else {
           setSshReachable(true);
           setState(refreshResult.state);
-          await onRulesRefresh();
-          router.refresh();
+          if (refreshResult.state.read !== "unreadable") {
+            await onRulesRefresh();
+            router.refresh();
+          }
         }
       } else {
         setOperationError(result.message);
@@ -201,15 +206,16 @@ export function UfwDashboard({
     }
   }
 
-  const installEnabled = statusChecked && sshReachable === true && !state.installed;
-  const enableEnabled =
-    statusChecked && sshReachable === true && state.installed && !state.active;
+  const installEnabled = statusChecked && sshReachable === true && state.read === "missing";
+  const enableEnabled = statusChecked && sshReachable === true && state.read === "inactive";
   const showVerifiedStatus = statusChecked && sshReachable === true;
   const showCachedStatus = !showVerifiedStatus && (initialState.installed || initialState.active);
 
   function statusBadgeLabel(): string {
     if (showVerifiedStatus) {
-      return state.active ? t("active") : t("inactive");
+      if (state.read === "active") return t("active");
+      if (state.read === "inactive") return t("inactive");
+      return "";
     }
     if (showCachedStatus) {
       return initialState.active ? t("cachedActive") : t("cachedInactive");
@@ -217,7 +223,7 @@ export function UfwDashboard({
     return "";
   }
 
-  const statusBadgeActive = showVerifiedStatus ? state.active : initialState.active;
+  const statusBadgeActive = showVerifiedStatus ? state.read === "active" : initialState.active;
 
   return (
     <div className="space-y-4">
@@ -244,7 +250,7 @@ export function UfwDashboard({
               </div>
             ) : null}
           </div>
-          {state.installed && state.active ? (
+          {state.read === "active" ? (
             <>
               <div className="flex w-[160px] shrink-0 flex-col gap-1">
                 <Button
@@ -273,7 +279,7 @@ export function UfwDashboard({
               </Button>
             </>
           ) : null}
-          {!state.installed ? (
+          {state.read === "missing" ? (
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button
@@ -300,7 +306,7 @@ export function UfwDashboard({
               </AlertDialogContent>
             </AlertDialog>
           ) : null}
-          {state.installed && !state.active ? (
+          {state.read === "inactive" ? (
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button
@@ -354,11 +360,18 @@ export function UfwDashboard({
       {statusChecked && sshReachable === false ? (
         <p className="text-sm text-destructive">{t("sshUnavailable")}</p>
       ) : null}
-      {statusChecked && sshReachable && !state.installed ? (
+      {statusChecked && sshReachable && state.read === "missing" ? (
         <p className="text-sm text-muted-foreground">{t("ufwNotInstalled")}</p>
       ) : null}
-      {statusChecked && sshReachable && state.installed && !state.active ? (
+      {statusChecked && sshReachable && state.read === "inactive" ? (
         <p className="text-sm text-muted-foreground">{t("ufwInstalledInactive")}</p>
+      ) : null}
+      {statusChecked && sshReachable && state.read === "unreadable" ? (
+        <p className="text-sm text-destructive">
+          {t("statusUnreadable", {
+            detail: state.status.rawStatus.replace(/\r/g, "").trim().slice(0, 500) || "—",
+          })}
+        </p>
       ) : null}
       {!sshHostKeyVerified ? (
         <p className="text-sm text-amber-700 dark:text-amber-400">{t("hostKeyUnverified")}</p>

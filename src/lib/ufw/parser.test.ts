@@ -235,6 +235,13 @@ test("buildUfwAddCommand round-trips LOG rule", () => {
   );
 });
 
+test("parseUfwStatusAndRules treats Status: inactive as installed and not active", () => {
+  const parsed = parseUfwStatusAndRules("Status: inactive\n");
+  assert.equal(parsed.installed, true);
+  assert.equal(parsed.active, false);
+  assert.equal(parsed.rules.length, 0);
+});
+
 test("buildUfwAddCommand round-trips app profile rule", () => {
   const { rules } = parseUfwStatusAndRules(NUMBERED_STATUS);
   const rule = findRule(rules, (core) => core.appName === "Nginx Full");

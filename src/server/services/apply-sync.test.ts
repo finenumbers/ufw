@@ -84,6 +84,7 @@ test("buildPostApplyRuleRecordsFromDetection uses detection rules not stale snap
   const detection: UfwDetectionResult = {
     installed: true,
     active: true,
+    read: "active",
     status: { installed: true, active: true, rawStatus: "Status: active" },
     interfaces: [],
     rules: [
