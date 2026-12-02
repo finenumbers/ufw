@@ -356,11 +356,3 @@ export function parseUfwStatusAndRules(rawStatus: string): {
     rules: kind === "active" ? parseNumberedRules(rawStatus) : [],
   };
 }
-
-export function parseVerboseStatus(rawStatus: string): {
-  installed: boolean;
-  active: boolean;
-} {
-  const parsed = parseUfwStatusAndRules(rawStatus);
-  return { installed: parsed.installed, active: parsed.active };
-}
