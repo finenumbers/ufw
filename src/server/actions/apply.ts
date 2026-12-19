@@ -9,7 +9,6 @@ import { UFW_STATUS_UNREADABLE } from "@/lib/ufw/read-state";
 import { getServerPath } from "@/lib/server-path";
 import type { ApplyPreviewResult } from "@/types/apply";
 import { previewApply, confirmApply, getApplySession } from "@/server/services/apply.service";
-import { getServerById } from "@/server/services/server.service";
 
 export async function previewApplyAction(
   serverId: string,
@@ -64,11 +63,10 @@ export async function confirmApplyAction(
   const result = await confirmApply(sessionId, auth.userId);
 
   const session = await getApplySession(sessionId);
-  const server = session ? await getServerById(session.serverId) : null;
 
   if (result.success || result.needsResync || result.partial) {
-    if (server) {
-      revalidatePath(getServerPath(server.host));
+    if (session) {
+      revalidatePath(getServerPath(session.serverId));
     }
     revalidatePath("/servers");
     revalidatePath("/operations");

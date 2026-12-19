@@ -53,10 +53,10 @@ function ServerCard({ server }: { server: ServerCardData }) {
         </div>
         <div className="flex shrink-0 gap-2">
           <Button asChild variant="outline">
-            <Link href={getServerPath(server.host)}>{tc("open")}</Link>
+            <Link href={getServerPath(server.id)}>{tc("open")}</Link>
           </Button>
           <Button asChild variant="outline" size="icon" aria-label={t("editServer")}>
-            <Link href={getServerPath(server.host, "/edit")}>
+            <Link href={getServerPath(server.id, "/edit")}>
               <Settings className="h-4 w-4" />
             </Link>
           </Button>

@@ -124,7 +124,7 @@ Clientseitige Error Boundaries verhindern, dass ein einzelner Seitenabsturz die 
 | Bereich | Datei | Wiederherstellung |
 |---------|-------|-------------------|
 | App-Shell | `src/app/(app)/error.tsx` | **Erneut versuchen** setzt Error Boundary zurück |
-| Server-Detail | `src/app/(app)/servers/[serverAddress]/error.tsx` | **Erneut versuchen** oder **Zurück zu Servern** |
+| Server-Detail | `src/app/(app)/servers/[serverId]/error.tsx` | **Erneut versuchen** oder **Zurück zu Servern** |
 
 Diese fangen Rendering-Fehler in Kindkomponenten ab. Sie ersetzen keine operativen Fehlermeldungen von fehlgeschlagenem SSH oder Apply — diese erscheinen im Vorgangsbanner und Vorgangsverlauf.
 

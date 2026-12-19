@@ -124,7 +124,7 @@ Error boundaries no cliente impedem que crash de uma página quebre todo o shell
 | Escopo | Arquivo | Recuperação |
 |--------|---------|-------------|
 | App shell | `src/app/(app)/error.tsx` | **Try again** reseta o error boundary |
-| Detalhe do servidor | `src/app/(app)/servers/[serverAddress]/error.tsx` | **Try again** ou **Back to servers** |
+| Detalhe do servidor | `src/app/(app)/servers/[serverId]/error.tsx` | **Try again** ou **Back to servers** |
 
 Estes capturam erros de renderização em componentes filhos. Não substituem mensagens operacionais de SSH ou apply falhos — essas aparecem no banner de operações e histórico de operações.
 

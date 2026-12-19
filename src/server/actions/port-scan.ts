@@ -16,7 +16,6 @@ import {
   PORT_SCAN_IN_PROGRESS,
   startPortScan,
 } from "@/server/services/port-scan.service";
-import { getServerById } from "@/server/services/server.service";
 
 export async function startPortScanAction(
   serverId: string,
@@ -41,10 +40,7 @@ export async function startPortScanAction(
 
   try {
     const result = await startPortScan({ serverId, userId: auth.userId });
-    const server = await getServerById(serverId);
-    if (server) {
-      revalidatePath(getServerPath(server.host));
-    }
+    revalidatePath(getServerPath(serverId));
     return { success: true, ...result };
   } catch (error) {
     if (error instanceof Error && error.message === PORT_SCAN_IN_PROGRESS) {

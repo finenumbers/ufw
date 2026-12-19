@@ -85,8 +85,8 @@ export function ServerForm({
         return;
       }
 
-      if ("serverAddress" in result) {
-        router.push(getServerPath(result.serverAddress));
+      if ("serverId" in result) {
+        router.push(getServerPath(result.serverId));
       } else {
         router.push("/servers");
       }

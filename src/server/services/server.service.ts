@@ -4,6 +4,7 @@ import type { AuthMethod, Prisma, Server } from "@prisma/client";
 import { Prisma as PrismaClient } from "@prisma/client";
 import { awgGate } from "@/lib/awg/gate";
 import { db } from "@/lib/db";
+import { decodeServerPathSegment } from "@/lib/server-path";
 import { sanitizeRemoteOperationError } from "@/lib/errors/sanitize";
 import {
   clearServerQueue,
@@ -91,15 +92,37 @@ export async function getServerById(id: string): Promise<Server | null> {
   return db.server.findUnique({ where: { id } });
 }
 
-export async function getServerByHost(host: string) {
-  return db.server.findFirst({
-    where: { host },
+export async function resolveServerForRoute(rawParam: string) {
+  const decoded = decodeServerPathSegment(rawParam);
+  if (!decoded) {
+    return { kind: "not-found" as const };
+  }
+
+  const byId = await db.server.findUnique({
+    where: { id: decoded },
     include: {
       identity: {
         select: { id: true, name: true, username: true, authMethod: true },
       },
     },
   });
+
+  if (byId) {
+    return { kind: "found" as const, server: byId };
+  }
+
+  // Backward-compatible redirect for legacy /servers/<host> bookmarks when unambiguous
+  const matches = await db.server.findMany({
+    where: { host: { equals: decoded, mode: "insensitive" } },
+    select: { id: true },
+    take: 2,
+  });
+
+  if (matches.length === 1 && matches[0]) {
+    return { kind: "redirect" as const, serverId: matches[0].id };
+  }
+
+  return { kind: "not-found" as const };
 }
 
 export async function createServer(

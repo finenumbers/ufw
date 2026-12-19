@@ -1,31 +1,39 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ServerDeleteDialog } from "@/components/servers/server-delete-dialog";
 import { ServerForm } from "@/components/servers/server-form";
+import { getServerPath } from "@/lib/server-path";
 import { requireSession } from "@/lib/session";
 import { readSshTargetPolicy } from "@/lib/ssh/target-policy";
-import { getServerByAddressAction } from "@/server/actions/servers";
 import { listIdentitiesAction } from "@/server/actions/identities";
 import { awgConfigExists } from "@/server/services/awg.service";
+import { resolveServerForRoute } from "@/server/services/server.service";
 
 type PageProps = {
-  params: Promise<{ serverAddress: string }>;
+  params: Promise<{ serverId: string }>;
 };
 
 export default async function EditServerPage({ params }: PageProps) {
   await requireSession();
   const t = await getTranslations("servers.edit");
   const tDelete = await getTranslations("servers.delete");
-  const { serverAddress } = await params;
-  const server = await getServerByAddressAction(serverAddress);
-  const identities = await listIdentitiesAction();
-  const awgConfigured = await awgConfigExists();
+  const { serverId } = await params;
+  const resolved = await resolveServerForRoute(serverId);
 
-  if (!server) {
+  if (resolved.kind === "redirect") {
+    redirect(getServerPath(resolved.serverId, "/edit"));
+  }
+  if (resolved.kind === "not-found") {
     notFound();
   }
+
+  const server = resolved.server;
+  const [identities, awgConfigured] = await Promise.all([
+    listIdentitiesAction(),
+    awgConfigExists(),
+  ]);
 
   return (
     <div className="space-y-6">

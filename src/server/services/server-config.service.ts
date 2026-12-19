@@ -261,7 +261,7 @@ async function deleteRemovedServersInTransaction(
 export async function applyServersConfigImport(
   content: string,
   userId: string,
-): Promise<{ diff: ServersConfigImportDiff }> {
+): Promise<{ diff: ServersConfigImportDiff; deletedServerIds: string[] }> {
   const parsed = parseNormalizedServersConfigFile(content);
   const { servers: existingSnapshot } = await listExistingConfigSnapshot();
   const diff = diffServersConfigEntries(parsed, existingSnapshot);
@@ -291,5 +291,5 @@ export async function applyServersConfigImport(
     },
   });
 
-  return { diff };
+  return { diff, deletedServerIds };
 }

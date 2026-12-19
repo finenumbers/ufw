@@ -17,6 +17,7 @@ import { OPERATION_ENDED_EVENT, OPERATION_STARTED_EVENT } from "@/lib/operations
 import type { PortScanView } from "@/types/port-scan";
 import type { UnifiedRuleRow } from "@/types/rule";
 import type { UfwDetectionResult } from "@/types/ufw";
+import { formatServerEndpoint } from "@/lib/server-path";
 import { isDockerHostAlias } from "@/lib/validations/ssh-host";
 import { getRulesViewPageAction } from "@/server/actions/rules";
 
@@ -211,7 +212,7 @@ export function ServerDetailView({
           <div>
             <h2 className="text-2xl font-semibold">{server.name}</h2>
             <p className="text-sm text-muted-foreground">
-              {server.username}@{server.host}:{server.port}
+              {server.username}@{formatServerEndpoint(server.host, server.port)}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">

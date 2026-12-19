@@ -124,7 +124,7 @@ Client error boundaries prevent single page crash breaking entire shell:
 | Scope | File | Recovery |
 |-------|------|----------|
 | App shell | `src/app/(app)/error.tsx` | **Try again** resets error boundary |
-| Server detail | `src/app/(app)/servers/[serverAddress]/error.tsx` | **Try again** or **Back to servers** |
+| Server detail | `src/app/(app)/servers/[serverId]/error.tsx` | **Try again** or **Back to servers** |
 
 Catch rendering errors in child components. Do not replace operational errors from failed SSH or apply — those in operation banner and operations history.
 

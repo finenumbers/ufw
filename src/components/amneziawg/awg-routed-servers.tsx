@@ -120,7 +120,7 @@ export function AwgRoutedServers({ initial }: { initial: AwgRouteSnapshot }) {
               {snapshot.servers.map((server) => (
                 <tr key={server.id} className="border-b last:border-0">
                   <td className="py-2 pr-3">
-                    <Link href={getServerPath(server.host)} className="font-medium hover:underline">
+                    <Link href={getServerPath(server.id)} className="font-medium hover:underline">
                       {server.name}
                     </Link>
                   </td>

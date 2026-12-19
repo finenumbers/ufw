@@ -124,7 +124,7 @@ Los límites de error del lado del cliente evitan que un fallo de una sola pági
 | Ámbito | Archivo | Recuperación |
 |--------|---------|--------------|
 | Shell de la app | `src/app/(app)/error.tsx` | **Reintentar** restablece el límite de error |
-| Detalle de servidor | `src/app/(app)/servers/[serverAddress]/error.tsx` | **Reintentar** o **Volver a servidores** |
+| Detalle de servidor | `src/app/(app)/servers/[serverId]/error.tsx` | **Reintentar** o **Volver a servidores** |
 
 Estos capturan errores de renderizado en componentes hijos. No reemplazan mensajes de error operacionales de SSH o aplicación fallida — esos aparecen en el banner de operaciones e historial de operaciones.
 

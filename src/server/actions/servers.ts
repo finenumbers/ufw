@@ -17,7 +17,7 @@ import {
 } from "@/lib/operation-rate-limit";
 import { runForServer } from "@/lib/queue/queue-registry";
 import { assertRateLimit } from "@/lib/rate-limit";
-import { decodeServerAddress, getServerPath } from "@/lib/server-path";
+import { getServerPath } from "@/lib/server-path";
 import type { ActionFailureResult } from "@/types/action-result";
 import { readSshTargetPolicy } from "@/lib/ssh/target-policy";
 import { createServerSchema, type ServerInput } from "@/lib/validations/server";
@@ -28,7 +28,6 @@ import {
 import {
   createServer,
   deleteServer,
-  getServerByHost,
   getServerById,
   listServersWithInventoryStats,
   SERVER_DUPLICATE_ERROR,
@@ -49,23 +48,14 @@ import {
   startOperation,
 } from "@/server/services/operation-progress.service";
 
-async function revalidateServerPaths(serverId: string) {
-  const server = await getServerById(serverId);
-  if (!server) return;
-
-  revalidatePath(getServerPath(server.host));
-  revalidatePath(getServerPath(server.host, "/edit"));
+function revalidateServerPaths(serverId: string) {
+  revalidatePath(getServerPath(serverId));
+  revalidatePath(getServerPath(serverId, "/edit"));
 }
 
 export async function getServersAction() {
   await requireUserId();
   return listServersWithInventoryStats();
-}
-
-export async function getServerByAddressAction(serverAddress: string) {
-  await requireUserId();
-  const host = decodeServerAddress(serverAddress);
-  return getServerByHost(host);
 }
 
 async function mapServerSaveError(
@@ -82,7 +72,7 @@ async function mapServerSaveError(
 
 export async function createServerAction(
   input: ServerInput,
-): Promise<{ success: true; serverAddress: string } | { success: false; error: string }> {
+): Promise<{ success: true; serverId: string } | { success: false; error: string }> {
   const auth = await requireUserIdForAction();
   if (!auth.ok) {
     return auth.failure;
@@ -102,13 +92,13 @@ export async function createServerAction(
   }
 
   revalidatePath("/servers");
-  return { success: true, serverAddress: result.server.host };
+  return { success: true, serverId: result.server.id };
 }
 
 export async function updateServerAction(
   id: string,
   input: ServerInput,
-): Promise<{ success: true; serverAddress: string } | { success: false; error: string }> {
+): Promise<{ success: true; serverId: string } | { success: false; error: string }> {
   const auth = await requireUserIdForAction();
   if (!auth.ok) {
     return auth.failure;
@@ -119,7 +109,6 @@ export async function updateServerAction(
     return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
 
-  const existing = await getServerById(id);
   const result = await updateServer(id, parsed.data, auth.userId);
   if (!result.success) {
     return {
@@ -128,16 +117,10 @@ export async function updateServerAction(
     };
   }
 
-  if (existing) {
-    revalidatePath(getServerPath(existing.host));
-    revalidatePath(getServerPath(existing.host, "/edit"));
-  }
-
   revalidatePath("/servers");
-  revalidatePath(getServerPath(result.server.host));
-  revalidatePath(getServerPath(result.server.host, "/edit"));
+  revalidateServerPaths(result.server.id);
 
-  return { success: true, serverAddress: result.server.host };
+  return { success: true, serverId: result.server.id };
 }
 
 export async function deleteServerAction(
@@ -159,8 +142,7 @@ export async function deleteServerAction(
   }
 
   revalidatePath("/servers");
-  revalidatePath(getServerPath(existing.host));
-  revalidatePath(getServerPath(existing.host, "/edit"));
+  revalidateServerPaths(id);
   revalidatePath("/operations");
 
   return { success: true };
@@ -552,12 +534,11 @@ export async function importServersConfigAction(
 
   try {
     const content = await readConfigFile(formData);
-    const { diff } = await applyServersConfigImport(content, auth.userId);
+    const { diff, deletedServerIds } = await applyServersConfigImport(content, auth.userId);
 
     revalidatePath("/servers");
-    for (const entry of diff.toDelete) {
-      revalidatePath(getServerPath(entry.host));
-      revalidatePath(getServerPath(entry.host, "/edit"));
+    for (const serverId of deletedServerIds) {
+      revalidateServerPaths(serverId);
     }
 
     return { success: true, diff };

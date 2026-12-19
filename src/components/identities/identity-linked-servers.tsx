@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
-import { getServerPath } from "@/lib/server-path";
+import { formatServerEndpoint, getServerPath } from "@/lib/server-path";
 
 type IdentityLinkedServersProps = {
   linkedServers: Array<{ id: string; name: string; host: string; port: number }>;
 };
 
 function formatServerAddress(host: string, port: number): string {
-  return port === 22 ? host : `${host}:${port}`;
+  return formatServerEndpoint(host, port, { omitDefaultPort: true });
 }
 
 export function IdentityLinkedServers({ linkedServers }: IdentityLinkedServersProps) {
@@ -37,7 +37,7 @@ export function IdentityLinkedServers({ linkedServers }: IdentityLinkedServersPr
                 </p>
               </div>
               <Button asChild variant="outline" size="sm">
-                <Link href={getServerPath(server.host)}>{tc("open")}</Link>
+                <Link href={getServerPath(server.id)}>{tc("open")}</Link>
               </Button>
             </li>
           ))}

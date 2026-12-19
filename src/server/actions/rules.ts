@@ -6,7 +6,6 @@ import { requireUserId, requireUserIdForAction } from "@/lib/auth/require-user";
 import { assertRateLimit } from "@/lib/rate-limit";
 import type { UnifiedRuleRow } from "@/types/rule";
 import { getServerPath } from "@/lib/server-path";
-import { getServerById } from "@/server/services/server.service";
 import { buildUnifiedRulesViewPage } from "@/server/services/rules-view.service";
 import { importRulesToDraft } from "@/server/services/import.service";
 import { getDistinctRuleFieldValues } from "@/server/services/draft.service";
@@ -19,12 +18,9 @@ import { assertImportFileSize } from "@/lib/imports/import-limits";
 import { validateImportedRuleRows } from "@/lib/validations/import";
 import { TABLE_PAGE_SIZE } from "@/lib/pagination/table-page-size";
 
-async function revalidateServerPaths(serverId: string) {
-  const server = await getServerById(serverId);
-  if (!server) return;
-
-  revalidatePath(getServerPath(server.host));
-  revalidatePath(getServerPath(server.host, "/edit"));
+function revalidateServerPaths(serverId: string) {
+  revalidatePath(getServerPath(serverId));
+  revalidatePath(getServerPath(serverId, "/edit"));
 }
 
 export async function getRulesViewPageAction(

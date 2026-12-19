@@ -1,8 +1,11 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
+
 import { verifyUserPassword } from "@/lib/auth/password-verify";
 import { requireUserIdForAction } from "@/lib/auth/require-user";
 import { assertRateLimit } from "@/lib/rate-limit";
+import { getServerPath } from "@/lib/server-path";
 import type { AwgRouteSnapshot } from "@/lib/awg/route-plan";
 import {
   awgRouteError,
@@ -50,6 +53,9 @@ export async function removeAwgServerAction(
   if (!auth.ok) return { success: false, error: auth.error };
   try {
     const result = await removeServerFromAwg(serverId, auth.userId);
+    revalidatePath(getServerPath(serverId));
+    revalidatePath(getServerPath(serverId, "/edit"));
+    revalidatePath("/amneziawg");
     return { success: true, routeKept: result.routeKept };
   } catch (error) {
     return {

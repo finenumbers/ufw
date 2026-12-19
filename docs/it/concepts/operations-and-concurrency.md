@@ -124,7 +124,7 @@ Gli error boundary lato client impediscono che un crash di pagina singola rompa 
 | Ambito | File | Recupero |
 |-------|------|----------|
 | Shell app | `src/app/(app)/error.tsx` | **Riprova** resetta l'error boundary |
-| Dettaglio server | `src/app/(app)/servers/[serverAddress]/error.tsx` | **Riprova** o **Torna ai server** |
+| Dettaglio server | `src/app/(app)/servers/[serverId]/error.tsx` | **Riprova** o **Torna ai server** |
 
 Catturano errori di rendering nei componenti figli. Non sostituiscono i messaggi di errore operativi da SSH o apply falliti — quelli appaiono nel banner operazioni e nella cronologia operazioni.
 

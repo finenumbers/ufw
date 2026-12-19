@@ -41,7 +41,7 @@ function SidebarServerLink({ server, active }: { server: ServerItem; active: boo
         unreachable && active && "bg-red-200 font-medium hover:bg-red-200",
       )}
     >
-      <Link href={getServerPath(server.host)} className="min-w-0 flex-1">
+      <Link href={getServerPath(server.id)} className="min-w-0 flex-1">
         <div className="truncate">{server.name}</div>
         <div
           className={cn(
@@ -111,7 +111,7 @@ export function AppSidebar({ servers }: AppSidebarProps) {
             <SidebarServerLink
               key={server.id}
               server={server}
-              active={isServerPathActive(pathname, server.host)}
+              active={isServerPathActive(pathname, server.id)}
             />
           ))
         )}

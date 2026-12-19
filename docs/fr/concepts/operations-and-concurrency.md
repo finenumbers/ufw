@@ -124,7 +124,7 @@ Les limites d'erreur côté client empêchent qu'un crash de page unique casse t
 | Périmètre | Fichier | Récupération |
 |-----------|---------|--------------|
 | Coquille app | `src/app/(app)/error.tsx` | **Réessayer** réinitialise la limite d'erreur |
-| Détail serveur | `src/app/(app)/servers/[serverAddress]/error.tsx` | **Réessayer** ou **Retour aux serveurs** |
+| Détail serveur | `src/app/(app)/servers/[serverId]/error.tsx` | **Réessayer** ou **Retour aux serveurs** |
 
 Ces limites capturent les erreurs de rendu dans les composants enfants. Elles ne remplacent pas les messages d'erreur opérationnels des échecs SSH ou d'application — ceux-ci apparaissent dans la bannière d'opérations et l'historique des opérations.
 

@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
 import { ServerDetailView } from "@/components/servers/server-detail-view";
@@ -6,9 +6,9 @@ import { isPortScanEnabled } from "@/lib/port-scan/config";
 import { serverNeedsInitialSync } from "@/lib/servers/needs-sync";
 import { getServerPath } from "@/lib/server-path";
 import { requireSession } from "@/lib/session";
-import { getServerByAddressAction } from "@/server/actions/servers";
 import { getRulesViewPageAction } from "@/server/actions/rules";
 import { getLatestPortScan } from "@/server/services/port-scan.service";
+import { resolveServerForRoute } from "@/server/services/server.service";
 import {
   detectionFromSnapshot,
   getLatestSnapshot,
@@ -27,19 +27,23 @@ const emptyUfwState: UfwDetectionResult = {
 };
 
 type PageProps = {
-  params: Promise<{ serverAddress: string }>;
+  params: Promise<{ serverId: string }>;
 };
 
 export default async function ServerDetailPage({ params }: PageProps) {
   const session = await requireSession();
   const t = await getTranslations("servers");
-  const { serverAddress } = await params;
-  const server = await getServerByAddressAction(serverAddress);
+  const { serverId } = await params;
+  const resolved = await resolveServerForRoute(serverId);
 
-  if (!server) {
+  if (resolved.kind === "redirect") {
+    redirect(getServerPath(resolved.serverId));
+  }
+  if (resolved.kind === "not-found") {
     notFound();
   }
 
+  const server = resolved.server;
   const userId = session.user.id;
 
   const latestSnapshot = await getLatestSnapshot(server.id);
@@ -80,7 +84,7 @@ export default async function ServerDetailPage({ params }: PageProps) {
         port: server.port,
         username: server.identity.username,
       }}
-      editHref={getServerPath(server.host, "/edit")}
+      editHref={getServerPath(server.id, "/edit")}
       ufwState={ufwState}
       needsSync={needsSync}
       sshHostKeyVerified={server.sshHostKeyVerified}
