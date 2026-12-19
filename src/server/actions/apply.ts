@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { sanitizeApplyClientError, sanitizeGenericClientError } from "@/lib/errors/sanitize";
 import { requireUserIdForAction } from "@/lib/auth/require-user";
 import { assertRateLimit } from "@/lib/rate-limit";
+import { UFW_STATUS_UNREADABLE } from "@/lib/ufw/read-state";
 import { getServerPath } from "@/lib/server-path";
 import type { ApplyPreviewResult } from "@/types/apply";
 import { previewApply, confirmApply, getApplySession } from "@/server/services/apply.service";
@@ -78,6 +79,13 @@ export async function confirmApplyAction(
   }
 
   if (!result.success && result.error && !result.needsRePreview) {
+    if (result.error === UFW_STATUS_UNREADABLE) {
+      return {
+        ...result,
+        error: "UFW status could not be read. Refresh server status and try again.",
+      };
+    }
+
     return {
       ...result,
       error: sanitizeApplyClientError([result.error]),

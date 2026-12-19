@@ -63,7 +63,7 @@ test("needsOrderResync ignores matching order", () => {
   assert.equal(needsOrderResync(desired, remote), false);
 });
 
-test("buildApplyPlan rewrites remote order without content changes", () => {
+test("buildApplyPlan minimally reorders rules with ufw insert without touching anchored SSH rule", () => {
   const desired = [makeRow("a", 0, "22"), makeRow("b", 1, "80"), makeRow("c", 2, "443")];
   const remote = [makeRemote("a", 1, "22"), makeRemote("c", 2, "443"), makeRemote("b", 3, "80")];
   const diff = diffDesiredVsRemote(desired, remote);
@@ -73,16 +73,22 @@ test("buildApplyPlan rewrites remote order without content changes", () => {
   assert.equal(hasApplyChanges(plan), true);
   assert.equal(plan.summary.removeCount, 0);
   assert.equal(plan.summary.addCount, 0);
-  assert.equal(plan.summary.updateCount, 3);
-  assert.equal(plan.items.filter((item) => item.action === "REMOVE").length, 3);
-  assert.equal(plan.items.filter((item) => item.action === "UPDATE").length, 3);
-  assert.deepEqual(
-    plan.items.slice(3).map((item) => item.fingerprint),
-    ["a", "b", "c"],
+  assert.equal(plan.summary.updateCount, 1);
+  assert.equal(plan.summary.orderResync, true);
+  assert.equal(plan.items.length, 2);
+  assert.equal(plan.items[0]?.action, "REMOVE");
+  assert.equal(plan.items[0]?.remoteCommand, "ufw --force delete 3");
+  assert.equal(plan.items[1]?.action, "UPDATE");
+  assert.equal(plan.items[1]?.fingerprint, "b");
+  assert.match(plan.items[1]?.remoteCommand ?? "", /^ufw insert 2 allow in /);
+  // SSH rule 'a' is never deleted
+  assert.equal(
+    plan.items.some((item) => item.fingerprint === "a"),
+    false,
   );
 });
 
-test("buildApplyPlan inserts new rule in the middle during order resync", () => {
+test("buildApplyPlan inserts new rule in the middle with a single ufw insert and zero deletes", () => {
   const desired = [
     makeRow("a", 0, "22"),
     makeRow("new", 1, "8080"),
@@ -94,24 +100,24 @@ test("buildApplyPlan inserts new rule in the middle during order resync", () => 
 
   assert.equal(plan.summary.removeCount, 0);
   assert.equal(plan.summary.addCount, 1);
-  assert.equal(plan.summary.updateCount, 2);
-  assert.equal(plan.items.at(-1)?.fingerprint, "b");
-  assert.equal(plan.items.at(-2)?.fingerprint, "new");
+  assert.equal(plan.summary.updateCount, 0);
+  assert.equal(plan.summary.orderResync, true);
+  assert.equal(plan.items.length, 1);
+  assert.equal(plan.items[0]?.fingerprint, "new");
+  assert.match(plan.items[0]?.remoteCommand ?? "", /^ufw insert 2 allow in /);
 });
 
-test("buildApplyPlan requires delete commands for reorder", () => {
-  const desired = [makeRow("a", 0, "22"), makeRow("b", 1, "80")];
+test("buildApplyPlan throws UFW_STATUS_UNREADABLE when remote rules lack rule numbers", () => {
+  const desired = [makeRow("b", 0, "80"), makeRow("a", 1, "22")];
   const remoteWithoutNumbers = [
     { ...makeRemote("a", 1, "22"), ruleNumber: undefined },
     { ...makeRemote("b", 2, "80"), ruleNumber: undefined },
   ];
   const diff = diffDesiredVsRemote(desired, remoteWithoutNumbers);
-  const plan = buildApplyPlan(diff, [makeRow("b", 0, "80"), makeRow("a", 1, "22")], remoteWithoutNumbers);
 
-  assert.equal(plan.summary.updateCount, 2);
-  assert.equal(
-    plan.items.filter((item) => item.action === "REMOVE" && item.remoteCommand).length,
-    0,
+  assert.throws(
+    () => buildApplyPlan(diff, desired, remoteWithoutNumbers),
+    /UFW_STATUS_UNREADABLE/,
   );
 });
 
@@ -129,12 +135,52 @@ test("buildApplyPlan keeps simple append add without order resync", () => {
   assert.ok(plan.items.every((item) => item.remoteCommand));
 });
 
-test("buildApplyPlan emits delete commands when rule numbers are present", () => {
+test("buildApplyPlan anchors SSH rule when swapping SSH and HTTP order", () => {
   const desired = [makeRow("b", 0, "80"), makeRow("a", 1, "22")];
   const remote = [makeRemote("a", 1, "22"), makeRemote("b", 2, "80")];
   const diff = diffDesiredVsRemote(desired, remote);
   const plan = buildApplyPlan(diff, desired, remote);
 
-  assert.ok(plan.items.every((item) => item.remoteCommand));
-  assert.match(plan.items[0]?.remoteCommand ?? "", /^ufw --force delete /);
+  assert.equal(plan.items.length, 2);
+  assert.equal(plan.items[0]?.action, "REMOVE");
+  assert.equal(plan.items[0]?.fingerprint, "b");
+  assert.equal(plan.items[0]?.remoteCommand, "ufw --force delete 2");
+  assert.equal(plan.items[1]?.action, "UPDATE");
+  assert.equal(plan.items[1]?.fingerprint, "b");
+  assert.match(plan.items[1]?.remoteCommand ?? "", /^ufw insert 1 allow in /);
+});
+
+test("buildApplyPlan inserts replacement SSH rule before deleting the old SSH rule", () => {
+  const oldSsh = makeRemote("ssh-old", 1, "22");
+  oldSsh.core = { ...oldSsh.core, fromAddress: "198.51.100.1" };
+  const http = makeRemote("http", 2, "80");
+
+  const newSsh = makeRow("ssh-new", 0, "22");
+  newSsh.core = { ...newSsh.core, fromAddress: "203.0.113.5" };
+  const desired = [newSsh, makeRow("http", 1, "80")];
+  const remote = [oldSsh, http];
+
+  const diff = diffDesiredVsRemote(desired, remote);
+  const plan = buildApplyPlan(diff, desired, remote, { sshPort: 22 });
+
+  assert.equal(plan.items.length, 2);
+  assert.equal(plan.items[0]?.action, "ADD");
+  assert.equal(plan.items[0]?.fingerprint, "ssh-new");
+  assert.match(plan.items[0]?.remoteCommand ?? "", /^ufw insert 2 allow in from 203\.0\.113\.5 /);
+  assert.equal(plan.items[1]?.action, "REMOVE");
+  assert.equal(plan.items[1]?.fingerprint, "ssh-old");
+  assert.equal(plan.items[1]?.remoteCommand, "ufw --force delete 1");
+});
+
+test("diffDesiredVsRemote and buildApplyPlan remove duplicate remote rules", () => {
+  const desired = [makeRow("a", 0, "22"), makeRow("b", 1, "80")];
+  const remote = [makeRemote("a", 1, "22"), makeRemote("b", 2, "80"), makeRemote("b", 3, "80")];
+
+  const diff = diffDesiredVsRemote(desired, remote);
+  const plan = buildApplyPlan(diff, desired, remote);
+
+  assert.equal(plan.summary.removeCount, 1);
+  assert.equal(plan.items.length, 1);
+  assert.equal(plan.items[0]?.action, "REMOVE");
+  assert.equal(plan.items[0]?.remoteCommand, "ufw --force delete 3");
 });

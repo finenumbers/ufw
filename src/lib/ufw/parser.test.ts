@@ -211,7 +211,7 @@ test("buildUfwAddCommand round-trips interface IN rule", () => {
   );
 });
 
-test("buildUfwAddCommand round-trips multiport verbose rule", () => {
+test("buildUfwAddCommand preserves app profile over verbose raw ports", () => {
   const { rules } = parseUfwStatusAndRules(VERBOSE_STATUS);
   const rule = findRule(rules, (core) => core.toPort === "80,443");
 
@@ -219,11 +219,11 @@ test("buildUfwAddCommand round-trips multiport verbose rule", () => {
   const command = buildUfwAddCommand(rule.core);
   assert.match(
     command,
-    /^ufw allow in from 0\.0\.0\.0\/0 to 0\.0\.0\.0\/0 port 80,443 proto tcp$/,
+    /^ufw allow in from 0\.0\.0\.0\/0 to 0\.0\.0\.0\/0 app "Nginx Full"$/,
   );
 });
 
-test("buildUfwAddCommand round-trips LOG rule", () => {
+test("buildUfwAddCommand round-trips LOG rule with real UFW argument order", () => {
   const { rules } = parseUfwStatusAndRules(NUMBERED_STATUS);
   const rule = findRule(rules, (core) => core.logMode === "LOG");
 
@@ -231,7 +231,7 @@ test("buildUfwAddCommand round-trips LOG rule", () => {
   const command = buildUfwAddCommand(rule.core);
   assert.match(
     command,
-    /^ufw allow log in from 0\.0\.0\.0\/0 to 0\.0\.0\.0\/0 port 22 proto tcp$/,
+    /^ufw allow in log from 0\.0\.0\.0\/0 to 0\.0\.0\.0\/0 port 22 proto tcp$/,
   );
 });
 
@@ -249,4 +249,70 @@ test("buildUfwAddCommand round-trips app profile rule", () => {
   assert.ok(rule);
   const command = buildUfwAddCommand(rule.core);
   assert.match(command, /^ufw allow in from 0\.0\.0\.0\/0 to 0\.0\.0\.0\/0 app "Nginx Full"$/);
+});
+
+test("parseUfwStatusAndRules handles real numbered output with (log), (log-all), IP+port, Anywhere/proto, and wg-limit", () => {
+  const realNumbered = `Status: active
+
+     To                         Action      From
+     --                         ------      ----
+[ 1] 22/tcp                     ALLOW IN    Anywhere                   (log) # ssh
+[ 2] 443/tcp (v6)               ALLOW IN    Anywhere (v6)              (log-all)
+[ 3] 192.168.1.10 443/tcp       ALLOW IN    10.0.0.5 54321/tcp
+[ 4] Anywhere/tcp               ALLOW IN    10.0.0.0/8
+[ 5] 192.168.1.10/udp           DENY IN     Anywhere
+[ 6] Anywhere on wg-limit       ALLOW IN    Anywhere
+[ 7] 2001:db8::1 443/tcp (v6)   ALLOW IN    2001:db8::/32 50000/tcp (v6)
+`;
+
+  const { rules } = parseUfwStatusAndRules(realNumbered);
+  assert.equal(rules.length, 7);
+
+  assert.equal(rules[0]?.core.logMode, "LOG");
+  assert.equal(rules[0]?.core.ruleComment, "ssh");
+  assert.equal(rules[0]?.core.fromAddress, "any");
+
+  assert.equal(rules[1]?.core.logMode, "LOG_ALL");
+  assert.equal(rules[1]?.core.ipv6, true);
+  assert.equal(rules[1]?.core.fromAddress, "any");
+
+  assert.equal(rules[2]?.core.toAddress, "192.168.1.10");
+  assert.equal(rules[2]?.core.toPort, "443");
+  assert.equal(rules[2]?.core.fromAddress, "10.0.0.5");
+  assert.equal(rules[2]?.core.fromPort, "54321");
+  assert.equal(rules[2]?.core.protocol, "TCP");
+
+  assert.equal(rules[3]?.core.toAddress, "any");
+  assert.equal(rules[3]?.core.toPort, null);
+  assert.equal(rules[3]?.core.protocol, "TCP");
+  assert.equal(rules[3]?.core.fromAddress, "10.0.0.0/8");
+
+  assert.equal(rules[4]?.core.toAddress, "192.168.1.10");
+  assert.equal(rules[4]?.core.toPort, null);
+  assert.equal(rules[4]?.core.protocol, "UDP");
+  assert.equal(rules[4]?.core.action, "DENY");
+
+  assert.equal(rules[5]?.core.interface, "wg-limit");
+  assert.equal(rules[5]?.core.action, "ALLOW");
+
+  assert.equal(rules[6]?.core.toAddress, "2001:db8::1");
+  assert.equal(rules[6]?.core.toPort, "443");
+  assert.equal(rules[6]?.core.fromAddress, "2001:db8::/32");
+  assert.equal(rules[6]?.core.fromPort, "50000");
+  assert.equal(rules[6]?.core.ipv6, true);
+});
+
+test("parseUfwStatusAndRules ignores verbose headers when zero rules exist", () => {
+  const emptyVerbose = `Status: active
+Logging: on (low)
+Default: deny (incoming), allow (outgoing), disabled (routed)
+New profiles: skip
+
+To                         Action      From
+--                         ------      ----
+`;
+  const parsed = parseUfwStatusAndRules(emptyVerbose);
+  assert.equal(parsed.installed, true);
+  assert.equal(parsed.active, true);
+  assert.equal(parsed.rules.length, 0);
 });

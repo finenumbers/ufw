@@ -39,26 +39,6 @@ function detectionRulesToSnapshotRecords(rules: UfwDetectionResult["rules"]): Sn
   }));
 }
 
-export function detectionRulesToSnapshotRuleRows(rules: UfwDetectionResult["rules"]) {
-  return rules.map((rule, index) => ({
-    fingerprint: rule.fingerprint,
-    sortOrder: index,
-    action: rule.core.action,
-    direction: rule.core.direction ?? null,
-    interface: rule.core.interface ?? null,
-    protocol: rule.core.protocol ?? null,
-    fromAddress: rule.core.fromAddress ?? null,
-    fromPort: rule.core.fromPort ?? null,
-    toAddress: rule.core.toAddress ?? null,
-    toPort: rule.core.toPort ?? null,
-    appName: rule.core.appName ?? null,
-    logMode: rule.core.logMode,
-    ruleComment: rule.core.ruleComment ?? null,
-    ipv6: rule.core.ipv6,
-    rawLine: rule.rawLine,
-  }));
-}
-
 export function buildPostApplyRuleRecordsFromDetection(
   detection: UfwDetectionResult,
   desiredRows: UnifiedRuleRow[],
@@ -112,6 +92,7 @@ type StoredPlanItem = {
   action: ApplyPlan["items"][number]["action"];
   fingerprint: string;
   sortOrder: number;
+  remoteCommand?: string | null;
 };
 
 export function storedPlanItemsMatchPlan(
@@ -128,7 +109,8 @@ export function storedPlanItemsMatchPlan(
     if (
       stored.action !== item.action ||
       stored.fingerprint !== item.fingerprint ||
-      stored.sortOrder !== item.sortOrder
+      stored.sortOrder !== item.sortOrder ||
+      (stored.remoteCommand ?? null) !== (item.remoteCommand ?? null)
     ) {
       return false;
     }

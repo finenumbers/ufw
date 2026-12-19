@@ -65,6 +65,7 @@ export async function runSshForServer<T>(
           serverId,
           hostKeyFingerprint,
           active.expectedHostKeyFingerprint,
+          active.sshHostKeyVerified,
         );
 
         return result;
@@ -90,8 +91,9 @@ async function persistDiscoveredHostKey(
   serverId: string,
   hostKeyFingerprint: string | null | undefined,
   expectedHostKeyFingerprint: string | null | undefined,
+  sshHostKeyVerified: boolean,
 ): Promise<void> {
-  if (hostKeyFingerprint && !expectedHostKeyFingerprint) {
+  if (hostKeyFingerprint && (!expectedHostKeyFingerprint || !sshHostKeyVerified)) {
     const { db } = await import("@/lib/db");
     await db.server.update({
       where: { id: serverId },
@@ -126,6 +128,7 @@ export async function detectUfwStateWithoutQueue(serverId: string): Promise<UfwD
       serverId,
       hostKeyFingerprint,
       active.expectedHostKeyFingerprint,
+      active.sshHostKeyVerified,
     );
     return result;
   };

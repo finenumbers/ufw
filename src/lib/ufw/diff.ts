@@ -54,8 +54,16 @@ function getDesiredFingerprintOrder(desired: UnifiedRuleRow[]): string[] {
 }
 
 function getRemoteFingerprintOrder(remote: ParsedRemoteRule[]): string[] {
+  const seen = new Set<string>();
   return [...remote]
     .sort((a, b) => (a.ruleNumber ?? 0) - (b.ruleNumber ?? 0))
+    .filter((rule) => {
+      if (seen.has(rule.fingerprint)) {
+        return false;
+      }
+      seen.add(rule.fingerprint);
+      return true;
+    })
     .map((rule) => rule.fingerprint);
 }
 
@@ -72,10 +80,10 @@ export function needsOrderResync(
   if (desiredOrder.length === 0) return false;
 
   const desiredSet = new Set(desiredOrder);
-  const remoteMap = new Map(remote.map((rule) => [rule.fingerprint, rule]));
+  const remoteSet = new Set(remote.map((rule) => rule.fingerprint));
   const projectedOrder = [
     ...getRemoteFingerprintOrder(remote).filter((fingerprint) => desiredSet.has(fingerprint)),
-    ...desiredOrder.filter((fingerprint) => !remoteMap.has(fingerprint)),
+    ...desiredOrder.filter((fingerprint) => !remoteSet.has(fingerprint)),
   ];
 
   return !sequencesEqual(desiredOrder, projectedOrder);
@@ -87,11 +95,13 @@ export function diffDesiredVsRemote(
 ): DiffResult {
   const activeDesired = getDesiredOrderedRules(desired);
   const desiredMap = new Map(activeDesired.map((row) => [resolveRuleFingerprint(row), row]));
-  const remoteMap = new Map(remote.map((rule) => [rule.fingerprint, rule]));
+  const sortedRemote = [...remote].sort((a, b) => (a.ruleNumber ?? 0) - (b.ruleNumber ?? 0));
+  const remoteMap = new Map<string, ParsedRemoteRule>();
 
   const items: DiffItem[] = [];
 
-  for (const [fingerprint, remoteRule] of remoteMap) {
+  for (const remoteRule of sortedRemote) {
+    const fingerprint = remoteRule.fingerprint;
     if (!desiredMap.has(fingerprint)) {
       items.push({
         action: "REMOVE",
@@ -99,7 +109,21 @@ export function diffDesiredVsRemote(
         before: { core: remoteRule.core, ui: {} },
         remoteRuleNumber: remoteRule.ruleNumber,
       });
+      continue;
     }
+
+    if (remoteMap.has(fingerprint)) {
+      // Remove duplicate remote instances of an already-matched rule
+      items.push({
+        action: "REMOVE",
+        fingerprint,
+        before: { core: remoteRule.core, ui: {} },
+        remoteRuleNumber: remoteRule.ruleNumber,
+      });
+      continue;
+    }
+
+    remoteMap.set(fingerprint, remoteRule);
   }
 
   for (const [fingerprint, desiredRow] of desiredMap) {

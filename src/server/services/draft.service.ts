@@ -5,7 +5,7 @@ import { generateId } from "@/lib/utils";
 import type { DraftRule, DraftSession } from "@prisma/client";
 import type { RuleDraftInput } from "@/types/rule";
 import { createAuditEvent } from "@/server/services/audit.service";
-import { getLatestSnapshot, syncRuleRecordsFromDraft } from "@/server/services/snapshot.service";
+import { loadLatestSnapshot, syncRuleRecordsFromDraft } from "@/server/services/snapshot.service";
 
 type DraftSessionWithRules = DraftSession & { rules: DraftRule[] };
 
@@ -114,7 +114,7 @@ export async function replaceDraftSessionRules(
   rows: RuleDraftInput[],
 ) {
   const session = await getOrCreateDraftSession(serverId, userId);
-  const snapshot = await getLatestSnapshot(serverId);
+  const snapshot = await loadLatestSnapshot(serverId);
   const remoteFingerprints = new Set(
     snapshot?.rules.map((rule) => rule.fingerprint) ?? [],
   );
@@ -175,7 +175,7 @@ export async function updateDraftRules(
   rows: RuleDraftInput[],
 ) {
   const session = await getOrCreateDraftSession(serverId, userId);
-  const snapshot = await getLatestSnapshot(serverId);
+  const snapshot = await loadLatestSnapshot(serverId);
   const remoteFingerprints = new Set(
     snapshot?.rules.map((rule) => rule.fingerprint) ?? [],
   );
@@ -254,7 +254,7 @@ export async function updateDraftRules(
 
 export async function syncDraftOriginStates(serverId: string, userId: string): Promise<void> {
   const session = await getOrCreateDraftSession(serverId, userId);
-  const snapshot = await getLatestSnapshot(serverId);
+  const snapshot = await loadLatestSnapshot(serverId);
   const remoteFingerprints = new Set(
     snapshot?.rules.map((rule) => rule.fingerprint) ?? [],
   );

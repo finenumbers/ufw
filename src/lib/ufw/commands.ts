@@ -50,7 +50,129 @@ function validatePortField(value: string | null | undefined, fieldLabel: string)
     return `${fieldLabel}: must be a port or port range (e.g. 80 or 8000:8010).`;
   }
 
+  for (const token of trimmed.split(",")) {
+    if (token.includes(":")) {
+      const [startRaw, endRaw] = token.split(":");
+      const start = Number(startRaw);
+      const end = Number(endRaw);
+      if (
+        !Number.isInteger(start) ||
+        !Number.isInteger(end) ||
+        start < 1 ||
+        start > 65535 ||
+        end < 1 ||
+        end > 65535 ||
+        start >= end
+      ) {
+        return `${fieldLabel}: port range "${token}" must have start < end between 1 and 65535.`;
+      }
+    } else {
+      const port = Number(token);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        return `${fieldLabel}: port "${token}" must be between 1 and 65535.`;
+      }
+    }
+  }
+
   return null;
+}
+
+function hasMultiOrRangePort(value: string | null | undefined): boolean {
+  const trimmed = value?.trim();
+  return Boolean(trimmed && (trimmed.includes(":") || trimmed.includes(",")));
+}
+
+function portFieldIncludesPort(value: string, targetPort: number): boolean {
+  for (const token of value.trim().split(",")) {
+    const trimmed = token.trim();
+    if (!trimmed) continue;
+    if (trimmed.includes(":")) {
+      const [startRaw, endRaw] = trimmed.split(":");
+      if (!/^\d+$/.test(startRaw ?? "") || !/^\d+$/.test(endRaw ?? "")) continue;
+      const start = Number(startRaw);
+      const end = Number(endRaw);
+      if (start <= targetPort && targetPort <= end) {
+        return true;
+      }
+    } else if (/^\d+$/.test(trimmed) && Number(trimmed) === targetPort) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Whether a single rule matches inbound TCP traffic on `sshPort`. */
+export function ruleMatchesInboundSshPort(core: RuleCore, sshPort: number): boolean {
+  if (core.direction && core.direction !== "IN") {
+    return false;
+  }
+
+  const proto = resolveProtocolForUfw(core.protocol);
+  if (proto && proto !== "TCP") {
+    return false;
+  }
+
+  const appName = core.appName?.trim().toLowerCase();
+  if (appName) {
+    if (appName === "openssh" && sshPort === 22) {
+      return true;
+    }
+    return Boolean(core.toPort?.trim() && portFieldIncludesPort(core.toPort, sshPort));
+  }
+
+  if (!core.toPort?.trim()) {
+    return true;
+  }
+
+  return portFieldIncludesPort(core.toPort, sshPort);
+}
+
+/** Whether a single rule allows inbound SSH access on `sshPort`. */
+export function ruleAllowsInboundSsh(core: RuleCore, sshPort: number): boolean {
+  return (
+    (core.action === "ALLOW" || core.action === "LIMIT") &&
+    ruleMatchesInboundSshPort(core, sshPort)
+  );
+}
+
+/** Check whether an ordered list of active rule cores preserves inbound SSH access on `sshPort`. */
+export function validateSshAccessPreservedForCores(
+  cores: RuleCore[],
+  sshPort: number,
+): string | null {
+  for (const core of cores) {
+    if (!ruleMatchesInboundSshPort(core, sshPort)) {
+      continue;
+    }
+
+    if (core.action === "ALLOW" || core.action === "LIMIT") {
+      return null;
+    }
+
+    if (
+      (core.action === "DENY" || core.action === "REJECT") &&
+      !core.interface?.trim() &&
+      !core.ipv6 &&
+      isAnyAddress(core.fromAddress) &&
+      isAnyAddress(core.toAddress)
+    ) {
+      return `SSH access on port ${sshPort}/tcp would be blocked by an earlier ${core.action} rule.`;
+    }
+  }
+
+  return `SSH access on port ${sshPort}/tcp would be removed. Keep an inbound ALLOW or LIMIT rule covering port ${sshPort}.`;
+}
+
+export function validateSshAccessPreserved(
+  rows: UnifiedRuleRow[],
+  sshPort: number,
+): string | null {
+  const activeCores = [...rows]
+    .filter((row) => !row.isDeleted)
+    .sort((left, right) => left.sortOrder - right.sortOrder)
+    .map((row) => row.core);
+
+  return validateSshAccessPreservedForCores(activeCores, sshPort);
 }
 
 export function validateRuleCoreForUfw(core: RuleCore): string | null {
@@ -62,6 +184,20 @@ export function validateRuleCoreForUfw(core: RuleCore): string | null {
   const toPortError = validatePortField(core.toPort, "To Port");
   if (toPortError) {
     return toPortError;
+  }
+
+  const protocol = resolveProtocolForUfw(core.protocol);
+  const usingApp = Boolean(core.appName?.trim());
+  if (
+    (hasMultiOrRangePort(core.fromPort) || (!usingApp && hasMultiOrRangePort(core.toPort))) &&
+    protocol !== "TCP" &&
+    protocol !== "UDP"
+  ) {
+    return "Port ranges and comma-separated ports require protocol TCP or UDP.";
+  }
+
+  if (core.direction === "ROUTE" && core.interface?.trim()) {
+    return "ROUTE rules with a single interface are not supported; set direction to IN or OUT, or clear the interface.";
   }
 
   const from = getSpecificAddress(core.fromAddress);
@@ -131,7 +267,7 @@ export function resolveAddressForUfwCommand(
   return normalizeAddress(address)!;
 }
 
-export function buildUfwAddCommand(core: RuleCore): string {
+function buildUfwRuleSpecParts(core: RuleCore): string[] {
   sanitizeRuleCoreForUfwCommand(core);
 
   const validationError = validateRuleCoreForUfw(core);
@@ -142,53 +278,72 @@ export function buildUfwAddCommand(core: RuleCore): string {
   const ipv6 = resolveIpVersionForUfwCommand(core);
   const isRoute = core.direction === "ROUTE";
   const protocol = resolveProtocolForUfw(core.protocol);
-  const parts: string[] = ["ufw"];
+  const iface = core.interface?.trim() || null;
+  const appName = core.appName?.trim() || null;
+  const fromPort = core.fromPort?.trim() || null;
+  const toPort = core.toPort?.trim() || null;
+  const ruleComment = core.ruleComment?.trim() || null;
 
-  if (isRoute) {
-    parts.push("route");
+  const parts: string[] = [core.action.toLowerCase()];
+
+  if (!isRoute) {
+    const direction = core.direction ?? (iface ? "IN" : null);
+    if (direction) {
+      parts.push(direction.toLowerCase());
+    }
+    if (iface) {
+      parts.push("on", iface);
+    }
   }
 
   if (core.logMode === "LOG") {
-    parts.push(core.action.toLowerCase(), "log");
+    parts.push("log");
   } else if (core.logMode === "LOG_ALL") {
-    parts.push(core.action.toLowerCase(), "log-all");
-  } else {
-    parts.push(core.action.toLowerCase());
-  }
-
-  if (!isRoute && core.direction) {
-    parts.push(core.direction.toLowerCase());
-  }
-
-  if (core.interface) {
-    parts.push("on", core.interface);
+    parts.push("log-all");
   }
 
   parts.push("from", resolveAddressForUfwCommand(core.fromAddress, ipv6));
 
-  if (core.fromPort) {
-    parts.push("port", core.fromPort);
+  if (fromPort) {
+    parts.push("port", fromPort);
   }
 
   parts.push("to", resolveAddressForUfwCommand(core.toAddress, ipv6));
 
-  if (core.toPort) {
+  if (appName) {
+    parts.push("app", `"${appName}"`);
+  } else if (toPort) {
     if (protocol) {
-      parts.push("port", core.toPort, "proto", protocol.toLowerCase());
+      parts.push("port", toPort, "proto", protocol.toLowerCase());
     } else {
-      parts.push("port", core.toPort);
+      parts.push("port", toPort);
     }
-  } else if (core.appName) {
-    parts.push("app", `"${core.appName}"`);
-  } else if (protocol && !core.toPort) {
+  } else if (protocol) {
     parts.push("proto", protocol.toLowerCase());
   }
 
-  if (core.ruleComment) {
-    parts.push("comment", `'${core.ruleComment.replace(/'/g, `'\\''`)}'`);
+  if (ruleComment) {
+    parts.push("comment", `'${ruleComment.replace(/'/g, `'\\''`)}'`);
   }
 
-  return parts.join(" ");
+  return parts;
+}
+
+export function buildUfwAddCommand(core: RuleCore): string {
+  const isRoute = core.direction === "ROUTE";
+  const spec = buildUfwRuleSpecParts(core);
+  return isRoute ? `ufw route ${spec.join(" ")}` : `ufw ${spec.join(" ")}`;
+}
+
+export function buildUfwInsertCommand(position: number, core: RuleCore): string {
+  if (!Number.isInteger(position) || position < 1) {
+    throw new UfwRuleValidationError(`Invalid insert position: ${position}`);
+  }
+  const isRoute = core.direction === "ROUTE";
+  const spec = buildUfwRuleSpecParts(core);
+  return isRoute
+    ? `ufw route insert ${position} ${spec.join(" ")}`
+    : `ufw insert ${position} ${spec.join(" ")}`;
 }
 
 export function buildUfwDeleteCommand(ruleNumber: number): string {

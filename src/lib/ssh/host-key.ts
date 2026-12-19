@@ -7,12 +7,12 @@ export function createHostKeyVerifier(expectedFingerprint?: string | null): {
   let capturedFingerprint: string | null = null;
 
   const verifier: SyncHostFingerprintVerifier = (fingerprint: string) => {
-    if (!expectedFingerprint) {
+    if (!expectedFingerprint || fingerprint === expectedFingerprint) {
       capturedFingerprint = fingerprint;
       return true;
     }
 
-    return fingerprint === expectedFingerprint;
+    return false;
   };
 
   return {

@@ -51,3 +51,30 @@ test("an unreadable detection cannot be planned", () => {
     /UFW status could not be read: Состояние: активен/,
   );
 });
+
+test("partial numbered parse mismatch is classified as unreadable", () => {
+  const raw = `Status: active
+
+     To                         Action      From
+     --                         ------      ----
+[ 1] 22/tcp                     ALLOW IN    Anywhere
+[ 2] unparseable garbage line
+`;
+  const parsed = parseUfwStatusAndRules(raw);
+  assert.equal(parsed.rules.length, 1);
+  assert.equal(classifyParsedStatus(raw, parsed.rules, true), "unreadable");
+});
+
+test("assertUfwStatusAllowsPlan rejects active rules without ruleNumber", () => {
+  const parsed = parseUfwStatusAndRules("Status: active\n\n22/tcp ALLOW IN Anywhere\n");
+  const detection: UfwDetectionResult = {
+    installed: true,
+    active: true,
+    read: "active",
+    status: { installed: true, active: true, rawStatus: "Status: active" },
+    rules: parsed.rules,
+    interfaces: [],
+  };
+
+  assert.throws(() => assertUfwStatusAllowsPlan(detection), /UFW_STATUS_UNREADABLE/);
+});

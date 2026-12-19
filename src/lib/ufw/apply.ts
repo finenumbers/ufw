@@ -98,11 +98,12 @@ export async function executeApplyPlan(
     sudoPassword,
   );
 
-  if (statusResult.code !== 0) {
-    const error =
-      statusResult.stderr ||
-      statusResult.stdout ||
-      "Failed to read UFW status after apply";
+  if (statusResult.code !== 0 || statusResult.truncated) {
+    const error = statusResult.truncated
+      ? "UFW status output was truncated after apply"
+      : statusResult.stderr ||
+        statusResult.stdout ||
+        "Failed to read UFW status after apply";
     errors.push(error);
     return {
       success: false,
@@ -194,14 +195,28 @@ export async function loadUfwStatusAndRules(
   client: SshClient,
   sudoPassword?: string,
 ): Promise<UfwLoadResult> {
-  const numberedRaw = await loadUfwRules(client, sudoPassword);
-  const numbered = settledStatus(numberedRaw);
-  if (numbered) return numbered;
+  const numberedResult = await loadUfwRulesResult(client, sudoPassword);
+  const numberedRaw = combineExecOutput(numberedResult);
+  if (numberedResult.truncated) {
+    return unreadableResult(numberedRaw);
+  }
+  if (numberedResult.code === 0) {
+    const numbered = settledStatus(numberedRaw);
+    if (numbered) return numbered;
+    if (readUfwStatusLine(numberedRaw) === "active") {
+      return unreadableResult(numberedRaw);
+    }
+  }
 
   const verboseResult = await execSudo(client, UFW_COMMANDS.statusVerbose, sudoPassword);
   const verboseRaw = combineExecOutput(verboseResult);
-  const verbose = settledStatus(verboseRaw);
-  if (verbose) return verbose;
+  if (verboseResult.truncated) {
+    return unreadableResult(verboseRaw);
+  }
+  if (verboseResult.code === 0) {
+    const verbose = settledStatus(verboseRaw);
+    if (verbose) return verbose;
+  }
 
   const rawStatus = verboseRaw || numberedRaw || "UFW not installed";
   if (
@@ -240,10 +255,13 @@ export function ufwDetectionFromLoad(
   };
 }
 
-export async function loadUfwRules(
+export function parseRefreshedUfwStatus(rawStatus: string): UfwLoadResult | null {
+  return settledStatus(rawStatus);
+}
+
+async function loadUfwRulesResult(
   client: SshClient,
   sudoPassword?: string,
-): Promise<string> {
-  const result = await execSudo(client, UFW_COMMANDS.statusNumbered, sudoPassword);
-  return combineExecOutput(result);
+) {
+  return execSudo(client, UFW_COMMANDS.statusNumbered, sudoPassword);
 }

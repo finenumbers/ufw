@@ -4,13 +4,30 @@ import type { ParsedRemoteRule, UfwDetectionResult, UfwReadState } from "@/types
 export const UFW_STATUS_UNREADABLE = "UFW_STATUS_UNREADABLE";
 
 const RULE_ACTION = /\b(?:ALLOW|DENY|REJECT|LIMIT)\b/;
+const NUMBERED_RULE_LINE = /^\[\s*\d+\]/;
 
 export function outputLooksLikeUfwRules(rawStatus: string): boolean {
   return RULE_ACTION.test(rawStatus);
 }
 
+export function countNumberedRuleLines(rawStatus: string): number {
+  let count = 0;
+  for (const line of rawStatus.split(/\r?\n/)) {
+    if (NUMBERED_RULE_LINE.test(line.trim())) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 function isSudoFailure(rawStatus: string): boolean {
-  return /\bsudo:/i.test(rawStatus);
+  return (
+    /sudo:\s*(?:command not found|a password is required|a terminal is required|no tty present|sorry, try again|\d+\s+incorrect password|not in the sudoers|permission denied|effective uid is not 0|unknown user|no askpass program)/i.test(
+      rawStatus,
+    ) ||
+    /\[sudo\]\s*password for\b/i.test(rawStatus) ||
+    /is not in the sudoers file/i.test(rawStatus)
+  );
 }
 
 export function isUfwBinaryMissing(rawStatus: string): boolean {
@@ -42,6 +59,8 @@ export function classifyParsedStatus(
   if (line === "inactive") return "inactive";
   if (line === "active") {
     if (outputLooksLikeUfwRules(rawStatus) && rules.length === 0) return "unreadable";
+    const numberedLines = countNumberedRuleLines(rawStatus);
+    if (numberedLines > 0 && rules.length !== numberedLines) return "unreadable";
     return "active";
   }
   return classifyMissingStatus(rawStatus, binaryPresent);
@@ -62,7 +81,14 @@ export function ufwStatusDetail(rawStatus: string, limit = 500): string {
 }
 
 export function assertUfwStatusAllowsPlan(detection: UfwDetectionResult): void {
-  if (detection.read === "active" || detection.read === "inactive") return;
+  if (detection.read === "inactive") return;
+
+  if (detection.read === "active") {
+    if (detection.rules.some((rule) => rule.ruleNumber == null)) {
+      throw new Error(UFW_STATUS_UNREADABLE);
+    }
+    return;
+  }
 
   if (detection.read === "missing") {
     throw new Error("UFW is not installed on this server");

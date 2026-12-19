@@ -8,7 +8,7 @@ import type { RuleCore, UnifiedRuleRow } from "@/types/rule";
 import type { UfwDetectionResult } from "@/types/ufw";
 import {
   captureSnapshot,
-  getLatestSnapshot,
+  loadLatestSnapshot,
   persistSnapshotFromDetection,
 } from "@/server/services/snapshot.service";
 import {
@@ -176,7 +176,7 @@ async function rebuildTableFromSources(
   serverId: string,
   userId: string,
 ): Promise<UnifiedRuleRow[]> {
-  const snapshot = await getLatestSnapshot(serverId);
+  const snapshot = await loadLatestSnapshot(serverId);
   const localRecords = await db.ruleRecord.findMany({
     where: { serverId },
     orderBy: { sortOrder: "asc" },
@@ -201,7 +201,7 @@ async function syncDraftFromRemoteSnapshot(
   serverId: string,
   userId: string,
 ): Promise<{ skipped: boolean }> {
-  const snapshot = await getLatestSnapshot(serverId);
+  const snapshot = await loadLatestSnapshot(serverId);
   if (!snapshot) {
     return { skipped: false };
   }
@@ -293,7 +293,7 @@ function mapDraftRuleEntity(rule: DraftRule): DraftRuleRow {
 }
 
 async function ensureDraftRulesViewContext(serverId: string, userId: string) {
-  const snapshot = await getLatestSnapshot(serverId);
+  const snapshot = await loadLatestSnapshot(serverId);
   const localRecords = await db.ruleRecord.findMany({
     where: { serverId },
     orderBy: { sortOrder: "asc" },

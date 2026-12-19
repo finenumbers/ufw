@@ -12,9 +12,20 @@ import {
   hasApplyChanges,
   rebuildApplyPlanAtConfirm,
 } from "@/lib/ufw/plan";
-import { validateRulesForUfwApply } from "@/lib/ufw/commands";
-import { executeApplyPlan, loadUfwStatusAndRules, ufwDetectionFromLoad } from "@/lib/ufw/apply";
+import {
+  UfwRuleValidationError,
+  validateRulesForUfwApply,
+  validateSshAccessPreserved,
+  validateSshAccessPreservedForCores,
+} from "@/lib/ufw/commands";
+import {
+  executeApplyPlan,
+  loadUfwStatusAndRules,
+  parseRefreshedUfwStatus,
+  ufwDetectionFromLoad,
+} from "@/lib/ufw/apply";
 import { collectInterfaceOptions, loadNetworkInterfaces } from "@/lib/ssh/interfaces";
+import { createChildLogger } from "@/lib/logger";
 import { createAuditEvent } from "@/server/services/audit.service";
 import {
   commandStep,
@@ -29,23 +40,24 @@ import {
 import {
   buildPostApplyRuleRecords,
   buildPostApplyRuleRecordsFromDetection,
-  detectionRulesToSnapshotRuleRows,
   resolveApplyClaimError,
   storedPlanItemsMatchPlan,
   storedSummaryMatchesPlan,
 } from "@/server/services/apply-sync";
 import type { UnifiedRuleRow } from "@/types/rule";
-import { buildTableRowsFromSources, getLiveRemoteParsedRules } from "@/server/services/rules-view.service";
+import { getLiveRemoteParsedRules } from "@/server/services/rules-view.service";
 import { getServerById } from "@/server/services/server.service";
 import { runSshForServer } from "@/server/services/ssh.service";
 import { syncDraftOriginStates, updateDraftRules } from "@/server/services/draft.service";
 import type { ApplyPlan } from "@/types/apply";
 
+const log = createChildLogger("apply-service");
+
 export const APPLY_REMOTE_CHANGED = "APPLY_REMOTE_CHANGED";
 export const APPLY_HOST_KEY_UNVERIFIED =
   "SSH host key is not verified yet. Refresh status before applying rules.";
 
-async function assertApplyHostKeyVerified(serverId: string): Promise<void> {
+async function assertApplyHostKeyVerified(serverId: string) {
   const server = await getServerById(serverId);
   if (!server) {
     throw new Error("Server not found");
@@ -53,6 +65,7 @@ async function assertApplyHostKeyVerified(serverId: string): Promise<void> {
   if (!server.sshHostKeyVerified) {
     throw new Error(APPLY_HOST_KEY_UNVERIFIED);
   }
+  return server;
 }
 
 function validatePlanCommands(plan: ApplyPlan): void {
@@ -118,6 +131,26 @@ async function buildDetectionFromClient(
   return ufwDetectionFromLoad(loaded, interfaces);
 }
 
+async function buildDetectionFromRefreshedStatus(
+  refreshedStatus: string | undefined,
+  fallbackInterfaces: string[],
+  client: import("@/lib/ssh/client").SshClient,
+  password?: string,
+): Promise<UfwDetectionResult> {
+  if (refreshedStatus) {
+    const parsed = parseRefreshedUfwStatus(refreshedStatus);
+    if (parsed) {
+      const interfaces = collectInterfaceOptions(
+        fallbackInterfaces,
+        parsed.read === "active" ? parsed.rules : [],
+      );
+      return ufwDetectionFromLoad(parsed, interfaces);
+    }
+  }
+
+  return buildDetectionFromClient(client, password);
+}
+
 async function runDbOnlySave(
   serverId: string,
   userId: string,
@@ -128,9 +161,7 @@ async function runDbOnlySave(
   await tracker.setPhase("sync_db", { key: "phases.sync_db" });
   await tracker.startStep("sync_db", semanticStep("sync_db", "steps.sync_db"));
 
-  if (desiredRows.length > 0) {
-    await updateDraftRules(serverId, userId, desiredRows);
-  }
+  await updateDraftRules(serverId, userId, desiredRows);
 
   await tracker.completeStep("sync_db");
   await tracker.setPhase("origin_states", { key: "phases.origin_states" });
@@ -147,22 +178,6 @@ async function persistPartialApplyMetadata(
   if (detection.read !== "active") return;
 
   await persistSnapshotFromDetection(serverId, userId, detection);
-
-  const snapshotRules = detectionRulesToSnapshotRuleRows(detection.rules);
-
-  const records = await db.ruleRecord.findMany({
-    where: { serverId },
-    orderBy: { sortOrder: "asc" },
-  });
-
-  const rows = buildTableRowsFromSources(snapshotRules, records);
-  const { replaceDraftSessionRules } = await import("@/server/services/draft.service");
-  await replaceDraftSessionRules(serverId, userId, rows);
-
-  await syncRuleRecordsFromDraft(
-    serverId,
-    buildPostApplyRuleRecordsFromDetection(detection, rows),
-  );
   await syncDraftOriginStates(serverId, userId);
 }
 
@@ -171,7 +186,7 @@ export async function previewApply(
   userId: string,
   desired: UnifiedRuleRow[],
 ): Promise<ApplyPreviewResult> {
-  await assertApplyHostKeyVerified(serverId);
+  const server = await assertApplyHostKeyVerified(serverId);
 
   const validatedDesired = parseUnifiedRuleRows(desired);
   const validationError = validateRulesForUfwApply(validatedDesired);
@@ -181,7 +196,7 @@ export async function previewApply(
 
   const remote = await getLiveRemoteParsedRules(serverId);
   const diff = diffDesiredVsRemote(validatedDesired, remote);
-  const plan = buildApplyPlan(diff, validatedDesired, remote);
+  const plan = buildApplyPlan(diff, validatedDesired, remote, { sshPort: server.port });
   const dbChanges = await hasDbChanges(serverId, validatedDesired);
   const ufwChanges = hasApplyChanges(plan);
 
@@ -190,6 +205,18 @@ export async function previewApply(
   }
 
   if (ufwChanges) {
+    const sshError = validateSshAccessPreserved(validatedDesired, server.port);
+    if (sshError) {
+      const remotePreservedSsh =
+        validateSshAccessPreservedForCores(
+          remote.map((rule) => rule.core),
+          server.port,
+        ) === null;
+      if (remotePreservedSsh || sshError.includes("blocked by an earlier")) {
+        throw new UfwRuleValidationError(sshError);
+      }
+    }
+
     validatePlanCommands(plan);
   }
 
@@ -408,10 +435,16 @@ export async function confirmApply(
       session.serverId,
       async (client, config) => {
         const initialDetection = await buildDetectionFromClient(client, config.password);
-        if (initialDetection.read !== "active" && initialDetection.read !== "inactive") {
+        if (
+          (initialDetection.read !== "active" && initialDetection.read !== "inactive") ||
+          (initialDetection.read === "active" &&
+            initialDetection.rules.some((rule) => rule.ruleNumber == null))
+        ) {
           throw new Error(UFW_STATUS_UNREADABLE);
         }
-        const plan = rebuildApplyPlanAtConfirm(desiredRows, initialDetection.rules);
+        const plan = rebuildApplyPlanAtConfirm(desiredRows, initialDetection.rules, {
+          sshPort: config.port,
+        });
 
         if (
           !storedSummaryMatchesPlan(summary, plan) ||
@@ -493,28 +526,50 @@ export async function confirmApply(
         });
 
         if (!execResult.success) {
-          const detection = execResult.partial
-            ? await buildDetectionFromClient(client, config.password)
-            : null;
-          if (detection) {
-            await persistPartialApplyMetadata(session.serverId, userId, detection);
+          let detection: UfwDetectionResult | null = null;
+          if (execResult.partial) {
+            try {
+              detection = await buildDetectionFromRefreshedStatus(
+                execResult.refreshedStatus,
+                initialDetection.interfaces,
+                client,
+                config.password,
+              );
+              await persistPartialApplyMetadata(session.serverId, userId, detection);
+            } catch (partialSyncError) {
+              log.warn(
+                { err: partialSyncError, serverId: session.serverId, sessionId },
+                "Failed to persist partial apply snapshot after UFW error",
+              );
+            }
           }
           return { execResult, detection, dbOnly: false as const };
         }
 
-        const detection = await buildDetectionFromClient(client, config.password);
-
-        if (desiredRows.length > 0) {
-          await updateDraftRules(session.serverId, userId, desiredRows);
-        }
-
+        let detection: UfwDetectionResult | null = null;
         try {
+          detection = await buildDetectionFromRefreshedStatus(
+            execResult.refreshedStatus,
+            initialDetection.interfaces,
+            client,
+            config.password,
+          );
+          await updateDraftRules(session.serverId, userId, desiredRows);
           await runPostApplySync(session, tracker, { detection });
           return { execResult, detection, dbOnly: false as const };
         } catch (syncError) {
           const message =
             syncError instanceof Error ? syncError.message : "Post-apply sync failed";
-          await persistPartialApplyMetadata(session.serverId, userId, detection);
+          if (detection) {
+            try {
+              await persistPartialApplyMetadata(session.serverId, userId, detection);
+            } catch (partialSyncError) {
+              log.warn(
+                { err: partialSyncError, serverId: session.serverId, sessionId },
+                "Failed to persist partial snapshot after post-apply sync failure",
+              );
+            }
+          }
           return {
             execResult,
             detection,
@@ -528,9 +583,7 @@ export async function confirmApply(
     );
 
     if (sshResult.dbOnly) {
-      if (desiredRows.length > 0) {
-        await updateDraftRules(session.serverId, userId, desiredRows);
-      }
+      await updateDraftRules(session.serverId, userId, desiredRows);
       await syncDraftOriginStates(session.serverId, userId);
 
       await db.applySession.update({
@@ -588,10 +641,6 @@ export async function confirmApply(
       };
     }
 
-    if (!sshResult.detection) {
-      throw new Error("Post-apply snapshot data missing");
-    }
-
     if ("syncFailed" in sshResult && sshResult.syncFailed) {
       const message = sshResult.syncError ?? "Post-apply sync failed";
 
@@ -625,6 +674,10 @@ export async function confirmApply(
       };
     }
 
+    if (!sshResult.detection) {
+      throw new Error("Post-apply snapshot data missing");
+    }
+
     await db.applySession.update({
       where: { id: sessionId },
       data: { status: "SUCCESS", completedAt: new Date() },
@@ -643,16 +696,29 @@ export async function confirmApply(
   } catch (error) {
     const message = error instanceof Error ? error.message : "Apply failed";
 
-    if (message === APPLY_REMOTE_CHANGED || message === UFW_STATUS_UNREADABLE) {
+    if (message === UFW_STATUS_UNREADABLE) {
+      await db.applySession.update({
+        where: { id: sessionId },
+        data: {
+          status: "CANCELLED",
+          completedAt: new Date(),
+          errorMessage: "UFW status could not be read",
+        },
+      });
+      await tracker.fail(
+        { key: "messages.apply_failed", params: { error: message } },
+        [message],
+      );
+      return { success: false, error: UFW_STATUS_UNREADABLE };
+    }
+
+    if (message === APPLY_REMOTE_CHANGED) {
       await db.applySession.update({
         where: { id: sessionId },
         data: {
           status: "PENDING",
           confirmedAt: null,
-          errorMessage:
-            message === UFW_STATUS_UNREADABLE
-              ? "UFW status could not be read"
-              : "Remote UFW state changed since preview",
+          errorMessage: "Remote UFW state changed since preview",
         },
       });
       await tracker.fail(

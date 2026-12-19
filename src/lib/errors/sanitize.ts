@@ -79,6 +79,7 @@ export function sanitizeGenericClientError(
       message.startsWith("Apply session") ||
       message.startsWith("UFW status could not be read") ||
       message.startsWith("UFW is not installed on this server") ||
+      message.startsWith("SSH access on port ") ||
       message.startsWith("From Port:") ||
       message.startsWith("To Port:") ||
       message.includes(": must be a port") ||

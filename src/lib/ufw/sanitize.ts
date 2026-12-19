@@ -4,6 +4,7 @@ import type { RuleCore } from "@/types/rule";
 
 import { UfwRuleValidationError } from "@/lib/ufw/commands";
 import { ANYWHERE, normalizeAddress } from "@/lib/ufw/types";
+import { isStrictIpv4, parseIpv6ToBigInt } from "@/lib/validations/ssh-host";
 
 const ALLOWED_ACTIONS = new Set<RuleAction>(["ALLOW", "DENY", "REJECT", "LIMIT"]);
 const ALLOWED_DIRECTIONS = new Set<RuleDirection>(["IN", "OUT", "ROUTE"]);
@@ -15,13 +16,39 @@ const SHELL_METACHAR_PATTERN = /[;`$|\r\n&<>]/;
 const INTERFACE_PATTERN = /^[a-zA-Z0-9._-]+$/;
 const PORT_PATTERN = /^\d+(:\d+)?(?:,\d+(?::\d+)?)*$/;
 const APP_NAME_PATTERN = /^[a-zA-Z0-9._ -]+$/;
-const IPV4_CIDR_PATTERN =
-  /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|[01]?\d?\d)){3})(?:\/(?:[0-9]|[12]\d|3[0-2]))?$/;
-const IPV6_CIDR_PATTERN =
-  /^[0-9a-f:]+(?:\/(?:[0-9]{1,3}|12[0-8]))?$/i;
 
 function reject(field: string, message: string): never {
   throw new UfwRuleValidationError(`${field}: ${message}`);
+}
+
+export function isValidIpOrCidr(value: string): boolean {
+  const parts = value.split("/");
+  if (parts.length > 2) {
+    return false;
+  }
+
+  const [addr, prefixRaw] = parts;
+  if (!addr) {
+    return false;
+  }
+
+  if (prefixRaw !== undefined && !/^\d+$/.test(prefixRaw)) {
+    return false;
+  }
+
+  if (isStrictIpv4(addr)) {
+    if (prefixRaw === undefined) return true;
+    const prefix = Number(prefixRaw);
+    return Number.isInteger(prefix) && prefix >= 0 && prefix <= 32;
+  }
+
+  if (parseIpv6ToBigInt(addr) !== null) {
+    if (prefixRaw === undefined) return true;
+    const prefix = Number(prefixRaw);
+    return Number.isInteger(prefix) && prefix >= 0 && prefix <= 128;
+  }
+
+  return false;
 }
 
 export function assertNoShellMetacharacters(
@@ -38,14 +65,14 @@ function assertAddress(value: string | null | undefined, field: string): void {
     return;
   }
 
+  assertNoShellMetacharacters(value, field);
+
   const normalized = normalizeAddress(value);
   if (!normalized || normalized === ANYWHERE) {
     return;
   }
 
-  assertNoShellMetacharacters(normalized, field);
-
-  if (IPV4_CIDR_PATTERN.test(normalized) || IPV6_CIDR_PATTERN.test(normalized)) {
+  if (isValidIpOrCidr(normalized)) {
     return;
   }
 

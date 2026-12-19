@@ -1,3 +1,5 @@
+import { StringDecoder } from "node:string_decoder";
+
 import { Client, type ConnectConfig } from "ssh2";
 
 import { createChildLogger } from "@/lib/logger";
@@ -8,6 +10,8 @@ const log = createChildLogger("ssh-client");
 
 const DEFAULT_EXEC_TIMEOUT_MS = 120_000;
 const MAX_STREAM_BYTES = 1_048_576;
+const SSH_KEEPALIVE_INTERVAL_MS = 15_000;
+const SSH_KEEPALIVE_COUNT_MAX = 3;
 
 export type SshConnectionConfig = {
   host: string;
@@ -31,28 +35,52 @@ export type ExecResult = {
   stdout: string;
   stderr: string;
   code: number;
+  truncated?: boolean;
 };
 
-function appendStreamData(current: string, chunk: Buffer, label: "stdout" | "stderr"): string {
-  if (current.length >= MAX_STREAM_BYTES) {
-    return current;
+class BoundedStreamCollector {
+  private readonly decoder = new StringDecoder("utf8");
+  private text = "";
+  private bytes = 0;
+  private _truncated = false;
+
+  constructor(private readonly label: "stdout" | "stderr") {}
+
+  append(chunk: Buffer): void {
+    if (this._truncated) {
+      return;
+    }
+
+    const remaining = MAX_STREAM_BYTES - this.bytes;
+    if (chunk.length <= remaining) {
+      this.bytes += chunk.length;
+      this.text += this.decoder.write(chunk);
+      return;
+    }
+
+    if (remaining > 0) {
+      this.bytes += remaining;
+      this.text += this.decoder.write(chunk.subarray(0, remaining));
+    }
+    this._truncated = true;
+    log.warn({ label: this.label, maxBytes: MAX_STREAM_BYTES }, "SSH stream output truncated");
   }
 
-  const next = current + chunk.toString();
-  if (next.length <= MAX_STREAM_BYTES) {
-    return next;
+  finish(): { text: string; truncated: boolean } {
+    this.text += this.decoder.end();
+    return { text: this.text, truncated: this._truncated };
   }
-
-  log.warn({ label, maxBytes: MAX_STREAM_BYTES }, "SSH stream output truncated");
-  return next.slice(0, MAX_STREAM_BYTES);
 }
 
 function sanitizeCommandForLog(command: string): string {
-  if (command.includes("sudo -S bash -c")) {
+  if (/sudo -S(?:\s+-p\s+'')?\s+bash -c/.test(command)) {
     return "sudo -S bash -c '[redacted]'";
   }
 
-  return command.replace(/echo '[^']*' \| sudo -S bash -c '/, "echo '[redacted]' | sudo -S bash -c '");
+  return command.replace(
+    /echo '[^']*' \| sudo -S(?:\s+-p\s+'')?\s+bash -c '/,
+    "echo '[redacted]' | sudo -S bash -c '",
+  );
 }
 
 export class SshClient {
@@ -70,6 +98,8 @@ export class SshClient {
       port: config.port,
       username: config.username,
       readyTimeout: config.readyTimeout ?? 15000,
+      keepaliveInterval: SSH_KEEPALIVE_INTERVAL_MS,
+      keepaliveCountMax: SSH_KEEPALIVE_COUNT_MAX,
       hostHash: "sha256",
       hostVerifier: hostKey.verifier,
     };
@@ -86,64 +116,117 @@ export class SshClient {
     }
 
     return new Promise((resolve, reject) => {
-      this.client
-        .on("ready", () => {
-          log.debug({ host: config.host }, "SSH connection ready");
-          resolve({ hostKeyFingerprint: hostKey.getCaptured() });
-        })
-        .on("error", (err) => {
-          log.error({ err, host: config.host }, "SSH connection error");
-          reject(err);
-        })
-        .connect(connectConfig);
+      const cleanup = () => {
+        this.client.off("ready", onReady);
+        this.client.off("error", onError);
+      };
+      const onReady = () => {
+        cleanup();
+        log.debug({ host: config.host }, "SSH connection ready");
+        resolve({ hostKeyFingerprint: hostKey.getCaptured() });
+      };
+      const onError = (err: Error) => {
+        cleanup();
+        log.error({ err, host: config.host }, "SSH connection error");
+        reject(err);
+      };
+
+      this.client.once("ready", onReady).once("error", onError).connect(connectConfig);
+    });
+  }
+
+  private runExec(
+    command: string,
+    execTimeoutMs: number,
+    stdin?: string,
+  ): Promise<ExecResult> {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+
+      const cleanup = () => {
+        clearTimeout(timeout);
+        this.client.off("close", onClientClose);
+        this.client.off("error", onClientError);
+      };
+
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
+      const succeed = (result: ExecResult) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(result);
+      };
+
+      const onClientError = (err: Error) => {
+        fail(err);
+      };
+
+      const onClientClose = () => {
+        fail(new Error("SSH connection closed unexpectedly during command execution"));
+      };
+
+      const timeout = setTimeout(() => {
+        if (settled) return;
+        this.client.destroy();
+        fail(new Error(`SSH command timed out after ${execTimeoutMs}ms`));
+      }, execTimeoutMs);
+
+      this.client.on("error", onClientError);
+      this.client.on("close", onClientClose);
+
+      this.client.exec(command, (err, stream) => {
+        if (settled) {
+          stream?.close?.();
+          return;
+        }
+
+        if (err) {
+          fail(err);
+          return;
+        }
+
+        const stdoutCollector = new BoundedStreamCollector("stdout");
+        const stderrCollector = new BoundedStreamCollector("stderr");
+
+        stream.on("error", (streamError: Error) => {
+          fail(streamError);
+        });
+
+        stream
+          .on("close", (code: number) => {
+            const out = stdoutCollector.finish();
+            const errOut = stderrCollector.finish();
+            succeed({
+              stdout: out.text,
+              stderr: errOut.text,
+              code: code ?? 0,
+              truncated: out.truncated || errOut.truncated,
+            });
+          })
+          .on("data", (data: Buffer) => {
+            stdoutCollector.append(data);
+          });
+
+        stream.stderr.on("data", (data: Buffer) => {
+          stderrCollector.append(data);
+        });
+
+        if (stdin !== undefined) {
+          stream.end(stdin);
+        }
+      });
     });
   }
 
   async exec(command: string, execTimeoutMs = DEFAULT_EXEC_TIMEOUT_MS): Promise<ExecResult> {
     log.debug({ command: sanitizeCommandForLog(command) }, "SSH exec");
-
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const timeout = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        this.client.end();
-        reject(new Error(`SSH command timed out after ${execTimeoutMs}ms`));
-      }, execTimeoutMs);
-
-      this.client.exec(command, (err, stream) => {
-        if (err) {
-          clearTimeout(timeout);
-          reject(err);
-          return;
-        }
-
-        let stdout = "";
-        let stderr = "";
-
-        stream.on("error", (streamError: Error) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timeout);
-          reject(streamError);
-        });
-
-        stream
-          .on("close", (code: number) => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timeout);
-            resolve({ stdout, stderr, code: code ?? 0 });
-          })
-          .on("data", (data: Buffer) => {
-            stdout = appendStreamData(stdout, data, "stdout");
-          });
-
-        stream.stderr.on("data", (data: Buffer) => {
-          stderr = appendStreamData(stderr, data, "stderr");
-        });
-      });
-    });
+    return this.runExec(command, execTimeoutMs);
   }
 
   async execWithStdin(
@@ -152,51 +235,7 @@ export class SshClient {
     execTimeoutMs = DEFAULT_EXEC_TIMEOUT_MS,
   ): Promise<ExecResult> {
     log.debug({ command: sanitizeCommandForLog(command) }, "SSH exec with stdin");
-
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const timeout = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        this.client.end();
-        reject(new Error(`SSH command timed out after ${execTimeoutMs}ms`));
-      }, execTimeoutMs);
-
-      this.client.exec(command, (err, stream) => {
-        if (err) {
-          clearTimeout(timeout);
-          reject(err);
-          return;
-        }
-
-        let stdout = "";
-        let stderr = "";
-
-        stream.on("error", (streamError: Error) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timeout);
-          reject(streamError);
-        });
-
-        stream
-          .on("close", (code: number) => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timeout);
-            resolve({ stdout, stderr, code: code ?? 0 });
-          })
-          .on("data", (data: Buffer) => {
-            stdout = appendStreamData(stdout, data, "stdout");
-          });
-
-        stream.stderr.on("data", (data: Buffer) => {
-          stderr = appendStreamData(stderr, data, "stderr");
-        });
-
-        stream.end(stdin);
-      });
-    });
+    return this.runExec(command, execTimeoutMs, stdin);
   }
 
   end(): void {

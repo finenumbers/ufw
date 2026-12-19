@@ -1,4 +1,4 @@
-import type { SshClient } from "@/lib/ssh/client";
+import type { ExecResult, SshClient } from "@/lib/ssh/client";
 
 function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
@@ -6,8 +6,7 @@ function shellQuote(value: string): string {
 
 export function prepareRemoteCommand(command: string): string {
   if (!/^ufw\b/.test(command)) return command;
-  const ufwCommand = command.replace(/^ufw\b/, "/usr/sbin/ufw");
-  return `export LC_ALL=C LANG=C; ${ufwCommand}`;
+  return `export PATH="$PATH:/usr/sbin:/sbin" LC_ALL=C LANG=C; ${command}`;
 }
 
 export function buildPrivilegedCommand(
@@ -16,8 +15,8 @@ export function buildPrivilegedCommand(
 ): string {
   const quoted = shellQuote(prepareRemoteCommand(command));
   if (options.root) return `bash -c ${quoted}`;
-  if (options.password) return `sudo -S bash -c ${quoted}`;
-  return `sudo bash -c ${quoted}`;
+  if (options.password) return `sudo -S -p '' bash -c ${quoted}`;
+  return `sudo -n bash -c ${quoted}`;
 }
 
 const rootCache = new WeakMap<SshClient, Promise<boolean>>();
@@ -41,7 +40,7 @@ async function isRootUser(client: SshClient): Promise<boolean> {
 export async function execCommand(
   client: SshClient,
   command: string,
-): Promise<{ stdout: string; stderr: string; code: number }> {
+): Promise<ExecResult> {
   return client.exec(command);
 }
 
@@ -56,7 +55,7 @@ export async function execSudo(
   client: SshClient,
   command: string,
   password?: string,
-): Promise<{ stdout: string; stderr: string; code: number }> {
+): Promise<ExecResult> {
   const root = await isRootUser(client);
   const wrapped = buildPrivilegedCommand(command, { root, password: Boolean(password) });
 

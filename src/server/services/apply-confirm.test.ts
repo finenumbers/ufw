@@ -76,3 +76,24 @@ test("storedPlanItemsMatchPlan rejects fingerprint swap with same counts", () =>
   assert.equal(storedSummaryMatchesPlan(summary, plan(summary, rebuiltItems)), true);
   assert.equal(storedPlanItemsMatchPlan(storedItems, plan(summary, rebuiltItems)), false);
 });
+
+test("storedPlanItemsMatchPlan rejects remoteCommand drift with same fingerprint", () => {
+  const storedItems = [
+    {
+      action: "REMOVE" as const,
+      fingerprint: "fp-a",
+      remoteCommand: "ufw --force delete 2",
+      sortOrder: 0,
+    },
+  ];
+  const rebuiltItems = [
+    {
+      action: "REMOVE" as const,
+      fingerprint: "fp-a",
+      remoteCommand: "ufw --force delete 3",
+      sortOrder: 0,
+    },
+  ];
+  const summary = { addCount: 0, removeCount: 1, updateCount: 0, orderResync: false };
+  assert.equal(storedPlanItemsMatchPlan(storedItems, plan(summary, rebuiltItems)), false);
+});

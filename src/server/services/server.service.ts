@@ -450,6 +450,7 @@ export async function getServerSshConfig(serverId: string) {
     privateKey: identity.privateKey,
     passphrase: identity.passphrase,
     expectedHostKeyFingerprint: server.sshHostKeyFingerprint,
+    sshHostKeyVerified: server.sshHostKeyVerified,
     useAwg: server.useAwg,
   };
 }

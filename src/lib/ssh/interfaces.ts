@@ -1,12 +1,12 @@
-import { combineExecOutput, execCommand } from "@/lib/ssh/exec";
+import { execCommand } from "@/lib/ssh/exec";
 import type { SshClient } from "@/lib/ssh/client";
 
 function parseInterfaceList(raw: string): string[] {
   return [
     ...new Set(
       raw
-        .split(/\n/)
-        .map((line) => line.trim())
+        .split(/\r?\n/)
+        .map((line) => line.trim().replace(/@.*$/, ""))
         .filter(Boolean),
     ),
   ].sort((a, b) => a.localeCompare(b));
@@ -15,15 +15,20 @@ function parseInterfaceList(raw: string): string[] {
 export async function loadNetworkInterfaces(client: SshClient): Promise<string[]> {
   const ipResult = await execCommand(
     client,
-    "ip -o link show 2>/dev/null | awk -F': ' '{gsub(/^ /,\"\",$2); print $2}' | awk '{print $1}'",
+    "ip -o link show 2>/dev/null | awk -F': ' '{gsub(/^ /,\"\",$2); gsub(/@.*/,\"\",$2); print $2}' | awk '{print $1}'",
   );
-  const fromIp = parseInterfaceList(combineExecOutput(ipResult));
-  if (fromIp.length > 0) {
-    return fromIp;
+  if (ipResult.code === 0) {
+    const fromIp = parseInterfaceList(ipResult.stdout);
+    if (fromIp.length > 0) {
+      return fromIp;
+    }
   }
 
   const lsResult = await execCommand(client, "ls /sys/class/net/ 2>/dev/null");
-  return parseInterfaceList(combineExecOutput(lsResult));
+  if (lsResult.code !== 0) {
+    return [];
+  }
+  return parseInterfaceList(lsResult.stdout);
 }
 
 export function collectInterfaceOptions(

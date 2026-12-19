@@ -178,16 +178,16 @@ export function detectionFromSnapshot(
 }
 
 export async function getSnapshotInterfaceOptions(serverId: string): Promise<string[]> {
-  const snapshot = await getLatestSnapshot(serverId);
+  const snapshot = await loadLatestSnapshot(serverId);
   return snapshot?.interfaceOptions ?? [];
 }
 
 export async function persistSnapshotInterfaceOptions(
   serverId: string,
   interfaceOptions: string[],
-  snapshot?: Awaited<ReturnType<typeof getLatestSnapshot>>,
+  snapshot?: Awaited<ReturnType<typeof loadLatestSnapshot>>,
 ): Promise<void> {
-  const target = snapshot ?? (await getLatestSnapshot(serverId));
+  const target = snapshot ?? (await loadLatestSnapshot(serverId));
   if (!target) return;
 
   await db.serverSnapshot.update({
