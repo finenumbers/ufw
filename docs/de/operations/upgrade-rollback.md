@@ -25,7 +25,7 @@ Verifizieren:
 
 Beim Upgrade von vor v0.9.0 sicherstellen, dass Migrate abgeschlossen ist — Legacy-Inventar-Daten bereinigt.
 
-Image pinnen: `GHCR_IMAGE_TAG=v0.9.27` in `.env`.
+Image pinnen: `GHCR_IMAGE_TAG=v0.9.28` in `.env`.
 
 v0.9.18: optionales AmneziaWG nur für markierte Knoten. Container mit `NET_ADMIN` und `/dev/net/tun` neu erstellen. Die Standardroute bleibt direkt.
 
@@ -44,6 +44,8 @@ v0.9.25: Die AmneziaWG-Seite zeigt die Knoten im Tunnel und kann ihre /32-Route 
 v0.9.26: Beim Speichern eines Knotens erscheint die Ablehnung des AmneziaWG-Endpoints, und diese Adresse wird numerisch verglichen.
 
 v0.9.27: Der UFW-Status wird in der Locale C gelesen, und root startet ufw ohne sudo. Ein aktiver Firewall wird nicht als fehlend gemeldet.
+
+v0.9.28: Docker-Container verwenden das Präfix `finenumbers-ufw-*` (mit `ufw-app`-DNS-Alias in `npm_proxy`), `naabu`-Downloads prüfen SHA256, und Abhängigkeiten erhielten Sicherheitsupdates.
 
 ## Rollback
 

@@ -25,7 +25,7 @@ Verifique:
 
 Ao atualizar de pré-v0.9.0, garanta que migrate complete — dados de inventário legacy purgados.
 
-Fixe imagem: `GHCR_IMAGE_TAG=v0.9.27` no `.env`.
+Fixe imagem: `GHCR_IMAGE_TAG=v0.9.28` no `.env`.
 
 v0.9.18: AmneziaWG opcional só para nós marcados. Recrie o contêiner com `NET_ADMIN` e `/dev/net/tun`. A rota padrão continua direta.
 
@@ -44,6 +44,8 @@ v0.9.25: a página AmneziaWG lista os nós no túnel e pode remover a rota /32 d
 v0.9.26: ao salvar um nó, a recusa do endpoint AmneziaWG aparece, e esse endereço é comparado numericamente.
 
 v0.9.27: o status do UFW é lido na locale C, e root executa o ufw sem sudo. Um firewall ativo não é mais informado como ausente.
+
+v0.9.28: os contêineres Docker usam o prefixo `finenumbers-ufw-*` (com alias DNS `ufw-app` na rede `npm_proxy`), os downloads do `naabu` verificam SHA256 e as dependências receberam atualizações de segurança.
 
 ## Rollback
 
