@@ -25,7 +25,7 @@ Vérifier :
 
 Lors de la mise à niveau depuis pré-v0.9.0, s'assurer que migrate se termine — données inventaire legacy purgées.
 
-Épingler l'image : `GHCR_IMAGE_TAG=v0.11.0` dans `.env`.
+Épingler l'image : `GHCR_IMAGE_TAG=v0.11.1` dans `.env`.
 
 v0.9.18 : AmneziaWG facultatif, uniquement pour les nœuds cochés. Recréez le conteneur avec `NET_ADMIN` et `/dev/net/tun`. La route par défaut reste directe.
 
@@ -52,6 +52,8 @@ v0.10.0 : mise à niveau vers Next.js 16 (Turbopack, `proxy.ts`, ESLint CLI flat
 v0.10.1 : suppression complète de la vérification des restrictions TSPU via cheburcheck (service, point de terminaison API et badges).
 
 v0.11.0 : deux migrations forward-only (index single-admin, index de requêtes, garde de scan de ports actif, indicateur `isSeeded`) ; application UFW sans coupure SSH (`ufw insert`), validation SSRF IPv4/IPv6 stricte, `POST /api/servers/config/export`, routage serveur par `Server.id` (avec redirection des anciens favoris `/servers/<host>`), helper AmneziaWG durci avec baux de scan non bloquants, couverture port scan plus précise et tableau des règles plus rapide.
+
+v0.11.1 : correction de la perte de focus dans les champs du tableau des règles (Groupe, Nom, adresses et ports) après le premier caractère.
 
 ## Retour arrière
 

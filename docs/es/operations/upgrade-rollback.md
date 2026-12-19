@@ -25,7 +25,7 @@ Verifique:
 
 Al actualizar desde pre-v0.9.0, asegure que migrate complete — datos de inventario legacy purgados.
 
-Fije imagen: `GHCR_IMAGE_TAG=v0.11.0` en `.env`.
+Fije imagen: `GHCR_IMAGE_TAG=v0.11.1` en `.env`.
 
 v0.9.18: AmneziaWG opcional solo para nodos marcados. Recree el contenedor con `NET_ADMIN` y `/dev/net/tun`. La ruta predeterminada sigue directa.
 
@@ -52,6 +52,8 @@ v0.10.0: actualización a Next.js 16 (Turbopack, `proxy.ts`, configuración plan
 v0.10.1: se eliminó por completo la comprobación de restricciones TSPU mediante cheburcheck (servicio, endpoint de API e insignias).
 
 v0.11.0: dos migraciones forward-only (índice single-admin, índices de consulta, guarda de escaneo de puertos activo y marca `isSeeded`); aplicación UFW segura frente a bloqueo SSH (`ufw insert`), validación SSRF estricta para IPv4/IPv6, `POST /api/servers/config/export`, rutas de servidor por `Server.id` (con redirección de marcadores `/servers/<host>`), helper de AmneziaWG reforzado con leases de escaneo no bloqueantes, cobertura de escaneo más precisa y tabla de reglas más rápida.
+
+v0.11.1: corregida la pérdida de foco tras el primer carácter al editar Grupo, Nombre, direcciones o puertos en la tabla de reglas.
 
 ## Reversión
 

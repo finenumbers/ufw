@@ -1,6 +1,6 @@
 # UFW Remote Manager — Documentation
 
-Choose your language. Each locale contains **29 topics** aligned with **v0.11.0**.
+Choose your language. Each locale contains **29 topics** aligned with **v0.11.1**.
 
 | Language | Index |
 |----------|-------|

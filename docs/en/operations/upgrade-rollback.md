@@ -50,10 +50,11 @@ Verify:
 | **v0.10.0** | No | Upgraded to Next.js 16 (Turbopack, `proxy.ts`, ESLint CLI flat config), React 19.3, Zod 4, and replaced `xlsx` with `read-excel-file` / `write-excel-file` (`.xlsx` only, legacy `.xls` dropped) |
 | **v0.10.1** | No | Removed cheburcheck TSPU block-check integration, API endpoint, and badges |
 | **v0.11.0** | Yes — single-admin index, query indexes, active port-scan guard, draft `isSeeded` | Security and reliability hardening: lockout-safe UFW apply (`ufw insert`), strict IPv4/IPv6 SSRF validation, `POST /api/servers/config/export`, server routes by `Server.id` (with legacy `/servers/<host>` redirect), hardened AmneziaWG helper and non-blocking scan leases, accurate port-scan coverage, and faster rules-table rendering |
+| **v0.11.1** | No | Fixed rules-table input losing focus after the first character while editing Group, Name, or address/port cells |
 
 When upgrading from pre-v0.9.0, ensure migrate completes — legacy inventory data purged.
 
-Pin image: `GHCR_IMAGE_TAG=v0.11.0` in `.env`.
+Pin image: `GHCR_IMAGE_TAG=v0.11.1` in `.env`.
 
 ## Rollback
 

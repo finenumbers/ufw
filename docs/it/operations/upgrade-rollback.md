@@ -25,7 +25,7 @@ Verificate:
 
 Aggiornando da pre-v0.9.0, assicuratevi che migrate completi — dati inventario legacy eliminati.
 
-Fissate immagine: `GHCR_IMAGE_TAG=v0.11.0` in `.env`.
+Fissate immagine: `GHCR_IMAGE_TAG=v0.11.1` in `.env`.
 
 v0.9.18: AmneziaWG facoltativo solo per i nodi selezionati. Ricreate il contenitore con `NET_ADMIN` e `/dev/net/tun`. La rotta predefinita resta diretta.
 
@@ -52,6 +52,8 @@ v0.10.0: aggiornamento a Next.js 16 (Turbopack, `proxy.ts`, ESLint CLI flat conf
 v0.10.1: rimossa completamente la verifica delle restrizioni TSPU tramite cheburcheck (servizio, endpoint API e badge).
 
 v0.11.0: due migrazioni forward-only (indice single-admin, indici di query, guardia di scansione porte attiva e flag `isSeeded`); applicazione UFW sicura contro il blocco SSH (`ufw insert`), validazione SSRF IPv4/IPv6 rigorosa, `POST /api/servers/config/export`, routing server per `Server.id` (con reindirizzamento dei vecchi segnalibri `/servers/<host>`), helper AmneziaWG rafforzato con lease di scansione non bloccanti, copertura port scan più accurata e tabella regole più veloce.
+
+v0.11.1: corretta la perdita di focus dopo il primo carattere durante la modifica di Gruppo, Nome, indirizzi o porte nella tabella delle regole.
 
 ## Rollback
 

@@ -50,10 +50,11 @@ Verify:
 | **v0.10.0** | No | Обновление до Next.js 16 (Turbopack, `proxy.ts`, ESLint CLI flat config), React 19.3 и Zod 4; `xlsx` заменён на `read-excel-file` / `write-excel-file` (только `.xlsx`, устаревший `.xls` убран) |
 | **v0.10.1** | No | Удалена проверка ограничений ТСПУ через cheburcheck (сервис, API и бейджи) |
 | **v0.11.0** | Yes — индекс single-admin, индексы запросов, ограничение активного port scan и `DraftSession.isSeeded` | Комплексное укрепление безопасности и надёжности: безопасное применение UFW без SSH-lockout (`ufw insert`), строгая IPv4/IPv6 SSRF-валидация, `POST /api/servers/config/export`, маршрутизация `/servers/[serverId]` (с редиректом старых `/servers/<host>`), укрепление AmneziaWG helper и неблокирующих scan leases, точный анализ покрытия port scan и ускорение таблицы правил |
+| **v0.11.1** | No | Исправлена потеря фокуса в полях таблицы правил (Группа, Имя, адреса и порты) после ввода первого символа |
 
 When upgrading from pre-v0.9.0, ensure migrate completes — legacy inventory data purged.
 
-Pin image: `GHCR_IMAGE_TAG=v0.11.0` in `.env`.
+Pin image: `GHCR_IMAGE_TAG=v0.11.1` in `.env`.
 
 ## Rollback
 

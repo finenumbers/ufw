@@ -1,6 +1,6 @@
 # UFW Remote Manager — Dokumentation (Deutsch)
 
-Vollständiger Leitfaden für Administratoren und Betreiber. Abgestimmt auf **v0.11.0**.
+Vollständiger Leitfaden für Administratoren und Betreiber. Abgestimmt auf **v0.11.1**.
 
 ## Erste Schritte
 
