@@ -57,13 +57,15 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=8088
 ENV HOSTNAME=0.0.0.0
 ARG NAABU_VERSION=2.3.5
+ARG NAABU_SHA256=b9bdd64883b3f8e3962794889f234ec84e4a563b348ba757a715ee44500e39b5
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates nmap curl unzip iputils-ping libcap2-bin iproute2 iptables util-linux libmnl0 \
   && ping_bin="$(command -v ping)" \
   && setcap cap_net_raw=ep "$ping_bin" \
   && setcap -v cap_net_raw=ep "$ping_bin" \
-  && curl -sL "https://github.com/projectdiscovery/naabu/releases/download/v${NAABU_VERSION}/naabu_${NAABU_VERSION}_linux_amd64.zip" -o /tmp/naabu.zip \
+  && curl -fsSL "https://github.com/projectdiscovery/naabu/releases/download/v${NAABU_VERSION}/naabu_${NAABU_VERSION}_linux_amd64.zip" -o /tmp/naabu.zip \
+  && echo "${NAABU_SHA256}  /tmp/naabu.zip" | sha256sum -c - \
   && unzip /tmp/naabu.zip -d /tmp/naabu \
   && install -m 0755 /tmp/naabu/naabu /usr/local/bin/naabu \
   && rm -rf /tmp/naabu /tmp/naabu.zip \
