@@ -16,6 +16,8 @@ services:
 
   app:
     ports: !reset []
+    environment:
+      TRUST_PROXY: ${TRUST_PROXY:-1}
     networks:
       default: {}
       npm_proxy:

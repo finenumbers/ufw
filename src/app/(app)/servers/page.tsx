@@ -2,9 +2,11 @@ import { getTranslations } from "next-intl/server";
 
 import { ServersConfigToolbar } from "@/components/servers/servers-config-toolbar";
 import { ServersGrid } from "@/components/servers/servers-grid";
+import { requireSession } from "@/lib/session";
 import { getServersAction } from "@/server/actions/servers";
 
 export default async function ServersPage() {
+  await requireSession();
   const t = await getTranslations("servers");
   const servers = await getServersAction();
 

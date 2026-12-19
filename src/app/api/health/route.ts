@@ -24,9 +24,14 @@ export async function GET() {
       }
     }
 
-    return NextResponse.json(body);
+    return NextResponse.json(body, {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (error) {
     log.error({ err: error }, "Health check failed");
-    return NextResponse.json({ status: "error", db: "error" }, { status: 503 });
+    return NextResponse.json(
+      { status: "error", db: "error" },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
   }
 }

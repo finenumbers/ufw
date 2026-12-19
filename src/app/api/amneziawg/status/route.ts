@@ -10,5 +10,7 @@ export async function GET() {
   if (auth instanceof NextResponse) {
     return auth;
   }
-  return NextResponse.json(await getAwgPublicStatus());
+  return NextResponse.json(await getAwgPublicStatus(), {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 }

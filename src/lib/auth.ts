@@ -1,12 +1,14 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { APIError } from "better-auth/api";
-import { createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { nextCookies } from "better-auth/next-js";
 
 import { getPublicAppUrl } from "@/lib/app-url";
 import { db } from "@/lib/db";
 import { getAuthSecret } from "@/lib/env";
 import { createAuditEvent } from "@/server/services/audit.service";
+
+const trustProxy = process.env.TRUST_PROXY === "1";
 
 export const auth = betterAuth({
   baseURL: getPublicAppUrl(),
@@ -16,20 +18,42 @@ export const auth = betterAuth({
   }),
   emailAndPassword: {
     enabled: true,
+    autoSignIn: false,
   },
   session: {
     expiresIn: 60 * 60 * 24 * 7,
     updateAge: 60 * 60 * 24,
   },
+  advanced: {
+    ipAddress: {
+      ipAddressHeaders: trustProxy ? ["x-real-ip", "x-forwarded-for"] : [],
+    },
+  },
   rateLimit: {
     enabled: true,
     window: 60,
     max: 10,
+    customRules: {
+      "/sign-in/email": {
+        window: 60,
+        max: 5,
+      },
+      "/sign-up/email": {
+        window: 60,
+        max: 3,
+      },
+    },
   },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== "/sign-up/email") {
         return;
+      }
+
+      if (ctx.request) {
+        throw new APIError("FORBIDDEN", {
+          message: "Direct registration is disabled",
+        });
       }
 
       const userCount = await db.user.count();
@@ -74,6 +98,7 @@ export const auth = betterAuth({
       },
     },
   },
+  plugins: [nextCookies()],
 });
 
 export type Session = typeof auth.$Infer.Session;

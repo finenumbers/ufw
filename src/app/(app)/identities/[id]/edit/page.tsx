@@ -5,6 +5,7 @@ import { IdentityDeleteDialog } from "@/components/identities/identity-delete-di
 import { IdentityForm } from "@/components/identities/identity-form";
 import { IdentityLinkedServers } from "@/components/identities/identity-linked-servers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { requireSession } from "@/lib/session";
 import { getIdentityByIdAction } from "@/server/actions/identities";
 
 type PageProps = {
@@ -12,6 +13,7 @@ type PageProps = {
 };
 
 export default async function EditIdentityPage({ params }: PageProps) {
+  await requireSession();
   const t = await getTranslations("identities.edit");
   const tDelete = await getTranslations("identities.delete");
   const { id } = await params;

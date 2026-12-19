@@ -60,17 +60,6 @@ COMPOSE+=( -f docker-compose.yml -f docker-compose.prod.yml )
 if [[ "$USE_GHCR" -eq 1 ]]; then
   COMPOSE+=( -f docker-compose.ghcr.yml )
 fi
-if [[ -n "$ENV_FILE" ]]; then
-  COMPOSE+=( --env-file "$ENV_FILE" )
-  # shellcheck disable=SC1090
-  set -a
-  source "$ENV_FILE"
-  set +a
-fi
-
-APP_CONTAINER="${APP_CONTAINER:-finenumbers-ufw-app}"
-POSTGRES_CONTAINER="${POSTGRES_CONTAINER:-finenumbers-ufw-postgres}"
-MIGRATE_CONTAINER="${MIGRATE_CONTAINER:-finenumbers-ufw-migrate}"
 
 fail() {
   echo "FAIL: $*" >&2
@@ -80,6 +69,21 @@ fail() {
 pass() {
   echo "OK: $*"
 }
+
+if [[ -n "$ENV_FILE" ]]; then
+  [[ -f "$ENV_FILE" ]] || fail "Env file not found: $ENV_FILE"
+  COMPOSE+=( --env-file "$ENV_FILE" )
+  if [[ -z "${APP_URL:-}" ]]; then
+    ENV_APP_URL="$(grep -E '^[[:space:]]*APP_URL=' "$ENV_FILE" | tail -n 1 | sed -E 's/^[[:space:]]*APP_URL=//' | tr -d '\r' | sed -E 's/^"(.*)"$/\1/; s/^'\''(.*)'\''$/\1/' || true)"
+    if [[ -n "$ENV_APP_URL" ]]; then
+      APP_URL="$ENV_APP_URL"
+    fi
+  fi
+fi
+
+APP_CONTAINER="${APP_CONTAINER:-finenumbers-ufw-app}"
+POSTGRES_CONTAINER="${POSTGRES_CONTAINER:-finenumbers-ufw-postgres}"
+MIGRATE_CONTAINER="${MIGRATE_CONTAINER:-finenumbers-ufw-migrate}"
 
 echo "== Container status =="
 "${COMPOSE[@]}" ps

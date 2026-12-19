@@ -72,3 +72,30 @@ test("validateProductionEnv rejects short BETTER_AUTH_SECRET", () => {
     assert.throws(() => validateProductionEnv(), /BETTER_AUTH_SECRET must be at least/);
   });
 });
+
+test("validateProductionEnv trims BETTER_AUTH_SECRET and rejects whitespace-padded secrets", () => {
+  withProductionEnv({ BETTER_AUTH_SECRET: "   short   ".padEnd(40, " ") }, () => {
+    assert.throws(() => validateProductionEnv(), /BETTER_AUTH_SECRET must be at least/);
+  });
+});
+
+test("validateProductionEnv rejects non-base64 characters in APP_ENCRYPTION_KEY", () => {
+  withProductionEnv(
+    { APP_ENCRYPTION_KEY: "AAAA!AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" },
+    () => {
+      assert.throws(() => validateProductionEnv(), /32-byte base64-encoded key/);
+    },
+  );
+});
+
+test("validateProductionEnv allows only http/https protocols on localhost", () => {
+  withProductionEnv({ APP_URL: "http://127.0.0.1:8088" }, () => {
+    assert.doesNotThrow(() => validateProductionEnv());
+  });
+  withProductionEnv({ APP_URL: "ftp://localhost:8088" }, () => {
+    assert.throws(() => validateProductionEnv(), /HTTPS/);
+  });
+  withProductionEnv({ APP_URL: "javascript://localhost" }, () => {
+    assert.throws(() => validateProductionEnv(), /HTTPS/);
+  });
+});

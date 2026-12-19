@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ServerDeleteDialog } from "@/components/servers/server-delete-dialog";
 import { ServerForm } from "@/components/servers/server-form";
+import { requireSession } from "@/lib/session";
 import { readSshTargetPolicy } from "@/lib/ssh/target-policy";
 import { getServerByAddressAction } from "@/server/actions/servers";
 import { listIdentitiesAction } from "@/server/actions/identities";
@@ -14,6 +15,7 @@ type PageProps = {
 };
 
 export default async function EditServerPage({ params }: PageProps) {
+  await requireSession();
   const t = await getTranslations("servers.edit");
   const tDelete = await getTranslations("servers.delete");
   const { serverAddress } = await params;

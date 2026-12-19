@@ -2,11 +2,13 @@ import { getTranslations } from "next-intl/server";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ServerForm } from "@/components/servers/server-form";
+import { requireSession } from "@/lib/session";
 import { readSshTargetPolicy } from "@/lib/ssh/target-policy";
 import { listIdentitiesAction } from "@/server/actions/identities";
 import { awgConfigExists } from "@/server/services/awg.service";
 
 export default async function NewServerPage() {
+  await requireSession();
   const t = await getTranslations("servers.new");
   const identities = await listIdentitiesAction();
   const awgConfigured = await awgConfigExists();

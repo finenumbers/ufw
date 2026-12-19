@@ -2,8 +2,10 @@ import { getTranslations } from "next-intl/server";
 
 import { IdentityForm } from "@/components/identities/identity-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { requireSession } from "@/lib/session";
 
 export default async function NewIdentityPage() {
+  await requireSession();
   const t = await getTranslations("identities.new");
 
   return (

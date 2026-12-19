@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 TARGET_FILE="${1:-.env.production}"
 
@@ -27,7 +28,7 @@ GHCR_OWNER="${GHCR_OWNER:-finenumbers}"
 read -r -p "Image tag [latest — always newest release]: " GHCR_IMAGE_TAG
 GHCR_IMAGE_TAG="${GHCR_IMAGE_TAG:-latest}"
 
-POSTGRES_PASSWORD="$(openssl rand -base64 24 | tr -d '\n')"
+POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 BETTER_AUTH_SECRET="$(openssl rand -base64 32 | tr -d '\n')"
 APP_ENCRYPTION_KEY="$(openssl rand -base64 32 | tr -d '\n')"
 

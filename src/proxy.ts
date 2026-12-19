@@ -25,10 +25,10 @@ function isPublicPath(pathname: string): boolean {
 }
 
 function hasSessionCookie(request: NextRequest): boolean {
-  return Boolean(
+  const cookie =
     request.cookies.get("better-auth.session_token") ??
-      request.cookies.get("__Secure-better-auth.session_token"),
-  );
+    request.cookies.get("__Secure-better-auth.session_token");
+  return Boolean(cookie?.value?.trim());
 }
 
 export async function proxy(request: NextRequest) {
@@ -55,5 +55,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|map|woff2?)$).*)",
+  ],
 };

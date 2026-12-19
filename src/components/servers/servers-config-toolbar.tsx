@@ -53,9 +53,12 @@ export function ServersConfigToolbar() {
         return;
       }
 
-      const response = await fetch(
-        `/api/servers/config/export?token=${encodeURIComponent(confirmResult.token)}`,
-      );
+      const response = await fetch("/api/servers/config/export", {
+        method: "POST",
+        headers: {
+          "X-Export-Token": confirmResult.token,
+        },
+      });
 
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { error?: string } | null;

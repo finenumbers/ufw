@@ -74,3 +74,59 @@ test("validateResolvedIp still blocks gateway literals when the docker host alia
   const allowed: SshTargetPolicy = { allowDockerHost: true, allowedCidrs: [] };
   assert.equal(validateResolvedIp("172.17.0.1", allowed), "Resolved IP is not allowed");
 });
+
+test("validateSshHost blocks octal, shorthand, integer, hex, multicast, and reserved IPv4", () => {
+  assert.equal(validateSshHost("012.0.0.1"), "Host IP is not allowed");
+  assert.equal(validateSshHost("0177.0.0.1"), "Host IP is not allowed");
+  assert.equal(validateSshHost("127.1"), "Host IP is not allowed");
+  assert.equal(validateSshHost("10.1"), "Host IP is not allowed");
+  assert.equal(validateSshHost("2852039166"), "Host IP is not allowed");
+  assert.equal(validateSshHost("0x7f000001"), "Host IP is not allowed");
+  assert.equal(validateSshHost("127.0.0.1."), "Host IP is not allowed");
+  assert.equal(validateSshHost("224.0.0.1"), "Host IP is not allowed");
+  assert.equal(validateSshHost("240.0.0.1"), "Host IP is not allowed");
+  assert.equal(validateSshHost("255.255.255.255"), "Host IP is not allowed");
+});
+
+test("validateSshHost and validateResolvedIp enforce full 128-bit IPv6 policy", () => {
+  const blocked = [
+    "::",
+    "::1",
+    "::ffff:7f00:1",
+    "::ffff:a9fe:a9fe",
+    "0:0:0:0:0:ffff:7f00:1",
+    "::127.0.0.1",
+    "fe80::1",
+    "febf::1",
+    "fc00::1",
+    "fd12::1",
+    "ff02::1",
+    "64:ff9b::169.254.169.254",
+    "100::1",
+  ];
+
+  for (const addr of blocked) {
+    assert.equal(validateSshHost(addr), "Host IP is not allowed", `host ${addr}`);
+    assert.equal(validateResolvedIp(addr), "Resolved IP is not allowed", `resolved ${addr}`);
+  }
+
+  assert.equal(validateSshHost("fe80::1%eth0"), "Host IP is not valid");
+  assert.equal(validateSshHost("1::2::3"), "Host IP is not valid");
+  assert.equal(validateSshHost("2001:4860:4860::8888"), null);
+  assert.equal(validateResolvedIp("2001:4860:4860::8888"), null);
+
+  const policy: SshTargetPolicy = { allowDockerHost: false, allowedCidrs: ["10.0.0.0/8"] };
+  assert.equal(validateSshHost("::ffff:a00:5", policy), null);
+  assert.equal(validateResolvedIp("::ffff:a00:5", policy), null);
+});
+
+test("validateSshHost blocks trailing-dot local names and malformed hostnames", () => {
+  assert.equal(validateSshHost("localhost."), "Host is not allowed");
+  assert.equal(validateSshHost("metadata.google.internal."), "Host is not allowed");
+  assert.equal(validateSshHost("printer.local."), "Host is not allowed");
+  assert.equal(validateSshHost("db.internal."), "Host is not allowed");
+  assert.equal(validateSshHost("-bad.example.com"), "Host contains invalid characters");
+  assert.equal(validateSshHost("bad-.example.com"), "Host contains invalid characters");
+  assert.equal(validateSshHost("a..b.example.com"), "Host contains invalid characters");
+  assert.equal(validateSshHost("server.example.com."), null);
+});

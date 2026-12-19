@@ -58,4 +58,8 @@ export class AwgGate {
   }
 }
 
-export const awgGate = new AwgGate();
+const globalForAwgGate = globalThis as unknown as {
+  __ufwAwgGate?: AwgGate;
+};
+
+export const awgGate = (globalForAwgGate.__ufwAwgGate ??= new AwgGate());

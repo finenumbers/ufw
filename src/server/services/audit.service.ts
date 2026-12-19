@@ -25,8 +25,8 @@ export async function listAuditEvents(params: {
   pageSize?: number;
   serverId?: string;
 }) {
-  const page = params.page ?? 1;
-  const pageSize = params.pageSize ?? 50;
+  const page = Math.max(1, Math.trunc(Number(params.page) || 1));
+  const pageSize = Math.min(200, Math.max(1, Math.trunc(Number(params.pageSize) || 50)));
   const skip = (page - 1) * pageSize;
 
   const where = params.serverId

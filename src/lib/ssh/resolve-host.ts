@@ -12,19 +12,18 @@ import {
   DOCKER_HOST_UNROUTABLE_MESSAGE,
   isAcceptableDockerHostGateway,
   isDockerHostAlias,
+  isStrictIpv4,
+  parseIpv6ToBigInt,
   validateResolvedIp,
   validateSshHost,
   type SshTargetPolicy,
 } from "@/lib/validations/ssh-host";
 
-const IPV4_PATTERN =
-  /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|[01]?\d?\d)){3})$/;
-
 export type HostLookup = (host: string) => Promise<string>;
 export type RouteLookup = () => Promise<ContainerRoutes>;
 
 function isLiteralIp(host: string): boolean {
-  return IPV4_PATTERN.test(host) || host.includes(":");
+  return isStrictIpv4(host) || parseIpv6ToBigInt(host) !== null;
 }
 
 async function defaultLookup(host: string): Promise<string> {

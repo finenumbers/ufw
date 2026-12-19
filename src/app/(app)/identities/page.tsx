@@ -3,11 +3,13 @@ import { getTranslations } from "next-intl/server";
 
 import { IdentitiesList } from "@/components/identities/identities-list";
 import { Button } from "@/components/ui/button";
+import { requireSession } from "@/lib/session";
 import { listIdentitiesAction } from "@/server/actions/identities";
 
 export const dynamic = "force-dynamic";
 
 export default async function IdentitiesPage() {
+  await requireSession();
   const t = await getTranslations("identities");
   const identities = await listIdentitiesAction();
 

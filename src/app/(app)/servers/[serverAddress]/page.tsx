@@ -5,7 +5,7 @@ import { ServerDetailView } from "@/components/servers/server-detail-view";
 import { isPortScanEnabled } from "@/lib/port-scan/config";
 import { serverNeedsInitialSync } from "@/lib/servers/needs-sync";
 import { getServerPath } from "@/lib/server-path";
-import { getSession } from "@/lib/session";
+import { requireSession } from "@/lib/session";
 import { getServerByAddressAction } from "@/server/actions/servers";
 import { getRulesViewPageAction } from "@/server/actions/rules";
 import { getLatestPortScan } from "@/server/services/port-scan.service";
@@ -31,6 +31,7 @@ type PageProps = {
 };
 
 export default async function ServerDetailPage({ params }: PageProps) {
+  const session = await requireSession();
   const t = await getTranslations("servers");
   const { serverAddress } = await params;
   const server = await getServerByAddressAction(serverAddress);
@@ -39,8 +40,7 @@ export default async function ServerDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const session = await getSession();
-  const userId = session?.user?.id;
+  const userId = session.user.id;
 
   const latestSnapshot = await getLatestSnapshot(server.id);
   const ufwState = latestSnapshot ? detectionFromSnapshot(latestSnapshot) : emptyUfwState;

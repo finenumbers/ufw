@@ -5,8 +5,14 @@ import { isProductionRuntime } from "@/lib/env-runtime";
 const DEV_ENCRYPTION_SEED = "ufw-remote-manager-local-dev";
 const DEV_AUTH_SEED = "ufw-remote-manager-local-dev";
 
-function decodeBase64Key(name: string, value: string): Buffer {
-  const key = Buffer.from(value, "base64");
+const STRICT_BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+
+export function decodeBase64Key(name: string, value: string): Buffer {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length % 4 !== 0 || !STRICT_BASE64_RE.test(trimmed)) {
+    throw new Error(`${name} must be a 32-byte base64-encoded key`);
+  }
+  const key = Buffer.from(trimmed, "base64");
   if (key.length !== 32) {
     throw new Error(`${name} must be a 32-byte base64-encoded key`);
   }
@@ -14,7 +20,7 @@ function decodeBase64Key(name: string, value: string): Buffer {
 }
 
 export function getAuthSecret(): string {
-  const secret = process.env.BETTER_AUTH_SECRET;
+  const secret = process.env.BETTER_AUTH_SECRET?.trim();
   if (secret) {
     return secret;
   }
