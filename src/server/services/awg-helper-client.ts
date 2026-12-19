@@ -1,6 +1,8 @@
 import net from "node:net";
+import { StringDecoder } from "node:string_decoder";
 
 const SOCKET_PATH = process.env.AWG_HELPER_SOCKET ?? "/run/awg/helper.sock";
+const MAX_RESPONSE_BYTES = 1_000_000;
 
 export class AwgHelperError extends Error {
   constructor(message: string) {
@@ -31,34 +33,55 @@ export function awgHelperRequest<T>(
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection(SOCKET_PATH);
+    const decoder = new StringDecoder("utf8");
     let buffer = "";
-    const timer = setTimeout(() => {
-      socket.destroy();
-      reject(new AwgHelperError("AmneziaWG helper timed out"));
-    }, timeoutMs);
+    let receivedBytes = 0;
+    let settled = false;
+
+    const finishResolve = (value: T) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.end();
+      resolve(value);
+    };
 
     const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       socket.destroy();
       reject(error);
     };
+
+    const timer = setTimeout(() => {
+      fail(new AwgHelperError("AmneziaWG helper timed out"));
+    }, timeoutMs);
 
     socket.on("error", (error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT" || error.code === "ECONNREFUSED") {
         fail(new AwgHelperError("AmneziaWG is available in the app container"));
         return;
       }
+      if (error.code === "EACCES") {
+        fail(new AwgHelperError("AmneziaWG helper permission denied"));
+        return;
+      }
       fail(error);
     });
 
     socket.on("data", (chunk: Buffer) => {
-      buffer += chunk.toString("utf8");
+      if (settled) return;
+      receivedBytes += chunk.length;
+      if (receivedBytes > MAX_RESPONSE_BYTES) {
+        fail(new AwgHelperError("AmneziaWG helper response exceeded size limit"));
+        return;
+      }
+      buffer += decoder.write(chunk);
       const newline = buffer.indexOf("\n");
       if (newline === -1) {
         return;
       }
-      clearTimeout(timer);
-      socket.end();
       try {
         const message = JSON.parse(buffer.slice(0, newline)) as {
           ok: boolean;
@@ -66,14 +89,40 @@ export function awgHelperRequest<T>(
           error?: string;
         };
         if (!message.ok) {
-          reject(new AwgHelperError(message.error || "AmneziaWG helper failed"));
+          fail(new AwgHelperError(message.error || "AmneziaWG helper failed"));
           return;
         }
-        resolve(message.result as T);
+        finishResolve(message.result as T);
       } catch (error) {
-        reject(error instanceof Error ? error : new Error("AmneziaWG helper failed"));
+        fail(error instanceof Error ? error : new AwgHelperError("AmneziaWG helper failed"));
       }
     });
+
+    const handlePrematureClose = () => {
+      if (settled) return;
+      const tail = (buffer + decoder.end()).trim();
+      if (tail) {
+        try {
+          const message = JSON.parse(tail) as {
+            ok: boolean;
+            result?: T;
+            error?: string;
+          };
+          if (!message.ok) {
+            fail(new AwgHelperError(message.error || "AmneziaWG helper failed"));
+            return;
+          }
+          finishResolve(message.result as T);
+          return;
+        } catch {
+          // fall through to premature close error
+        }
+      }
+      fail(new AwgHelperError("AmneziaWG helper closed the connection unexpectedly"));
+    };
+
+    socket.on("end", handlePrematureClose);
+    socket.on("close", handlePrematureClose);
 
     socket.write(`${JSON.stringify(payload)}\n`);
   });

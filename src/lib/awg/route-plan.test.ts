@@ -23,7 +23,7 @@ test("parseKernelRoutes reads bare host routes and ignores networks", () => {
   );
 });
 
-test("removal compares literal addresses with leading zeros", () => {
+test("removal does not treat octal/leading-zero strings as literal IPv4", () => {
   assert.deepEqual(
     decideHostRemoval({
       host: "10.8.0.01",
@@ -32,7 +32,7 @@ test("removal compares literal addresses with leading zeros", () => {
       resolvedIp: null,
       otherHosts: [],
     }),
-    { kind: "apply", ip: "10.8.0.1", deleteIp: "10.8.0.1", routeKept: false },
+    { kind: "abort" },
   );
 });
 
@@ -74,7 +74,7 @@ test("removal keeps a /32 claimed by another literal address", () => {
     records: [{ ip: "10.8.0.5", host: "web.example" }],
     kernelIps: ["10.8.0.5"],
     resolvedIp: null,
-    otherHosts: ["10.8.0.05"],
+    otherHosts: ["10.8.0.5"],
   });
   assert.equal(decision.kind, "apply");
   if (decision.kind === "apply") {
@@ -83,7 +83,7 @@ test("removal keeps a /32 claimed by another literal address", () => {
   }
 });
 
-test("a hostname with no record and no DNS answer is not removed", () => {
+test("a dead hostname with no record and no DNS answer aborts when kernel has routes, but succeeds when kernel is empty", () => {
   assert.deepEqual(
     decideHostRemoval({
       host: "node.example",
@@ -93,6 +93,16 @@ test("a hostname with no record and no DNS answer is not removed", () => {
       otherHosts: [],
     }),
     { kind: "abort" },
+  );
+  assert.deepEqual(
+    decideHostRemoval({
+      host: "dead.example",
+      records: [],
+      kernelIps: [],
+      resolvedIp: null,
+      otherHosts: [],
+    }),
+    { kind: "apply", ip: null, deleteIp: null, routeKept: false },
   );
 });
 
@@ -125,6 +135,37 @@ test("reconcile keeps the previous address when DNS fails", () => {
   assert.deepEqual(
     planned.records.map((record) => record.ip).sort(),
     ["10.8.0.5", "10.8.0.6"],
+  );
+});
+
+test("reconcile drops policy-rejected hosts without blocking sync or preserving orphans", () => {
+  const planned = planReconcile({
+    hosts: ["valid.example", "blocked.example"],
+    records: [
+      { ip: "10.8.0.5", host: "valid.example" },
+      { ip: "172.18.0.5", host: "blocked.example" },
+    ],
+    kernelIps: ["10.8.0.5", "10.8.0.9"],
+    resolvedByHost: new Map<string, string | null>([
+      ["valid.example", "10.8.0.5"],
+      ["blocked.example", null],
+    ]),
+    rejectedHosts: new Set(["blocked.example"]),
+  });
+  assert.deepEqual(planned.records, [{ ip: "10.8.0.5", host: "valid.example" }]);
+});
+
+test("reconcile preserves actively leased scan IPs currently in the kernel", () => {
+  const planned = planReconcile({
+    hosts: ["a.example"],
+    records: [{ ip: "10.8.0.5", host: "a.example" }],
+    kernelIps: ["10.8.0.5", "10.8.0.7"],
+    resolvedByHost: new Map<string, string | null>([["a.example", "10.8.0.7"]]),
+    leasedIps: new Set(["10.8.0.5"]),
+  });
+  assert.deepEqual(
+    planned.records.map((record) => record.ip).sort(),
+    ["10.8.0.5", "10.8.0.7"],
   );
 });
 

@@ -2,12 +2,17 @@ import { decryptUtf8, encryptUtf8 } from "@/lib/crypto";
 import { db } from "@/lib/db";
 import { awgGate } from "@/lib/awg/gate";
 import { parseAmneziaWgConf, type SanitizedAwgConfig } from "@/lib/awg/parse-conf";
-import { canonicalIpv4 } from "@/lib/awg/policy";
+import { AwgPolicyError, canonicalIpv4 } from "@/lib/awg/policy";
 import {
   normalizeRouteRecords,
   parseKernelRoutes,
   planReconcile,
 } from "@/lib/awg/route-plan";
+import {
+  abortAllAwgScanLeases,
+  abortRemovedAwgScanLeases,
+  getActiveAwgScanIpsForHosts,
+} from "@/lib/awg/scan-leases";
 import { createChildLogger } from "@/lib/logger";
 import { createAuditEvent } from "@/server/services/audit.service";
 import {
@@ -21,6 +26,10 @@ import { resolveAwgIp } from "@/server/services/awg-steer";
 
 const log = createChildLogger("awg");
 const CONFIG_ID = "default";
+
+const globalForAwgRestore = globalThis as unknown as {
+  __ufwAwgRestorePromise?: Promise<void> | null;
+};
 
 export type AwgPublicStatus = {
   configured: boolean;
@@ -108,7 +117,15 @@ export async function getAwgPublicStatus(): Promise<AwgPublicStatus> {
 
   let leader = awgLeaderHeld();
   if (row.enabled && !leader) {
-    leader = await ensureAwgLeaderLock();
+    try {
+      leader = await ensureAwgLeaderLock();
+    } catch (error) {
+      log.warn(
+        { error: error instanceof Error ? error.message : String(error) },
+        "AmneziaWG leader lock check failed",
+      );
+      leader = false;
+    }
     if (leader && !helper?.up) {
       try {
         await restoreAwgOnStartup();
@@ -142,6 +159,7 @@ export async function saveAwgConfig(raw: string, userId: string): Promise<void> 
 
   await awgGate.exclusive(async () => {
     await requireLeader();
+    abortAllAwgScanLeases("Port scan aborted because AmneziaWG was reconfigured");
     await db.amneziaWgConfig.upsert({
       where: { id: CONFIG_ID },
       create: {
@@ -172,6 +190,7 @@ export async function saveAwgConfig(raw: string, userId: string): Promise<void> 
       await awgHelperRequest({ cmd: "apply", ...applyPayload(parsed) }, 30_000);
       await reconcileAwgRoutesUnlocked();
     } catch (error) {
+      await awgHelperRequest({ cmd: "down" }).catch(() => undefined);
       await db.amneziaWgConfig.update({
         where: { id: CONFIG_ID },
         data: { enabled: false },
@@ -197,11 +216,13 @@ export async function setAwgEnabled(enabled: boolean, userId: string): Promise<v
       throw new Error("Upload an AmneziaWG config first");
     }
     if (!enabled) {
+      abortAllAwgScanLeases("Port scan aborted because AmneziaWG was disconnected");
       await awgHelperRequest({ cmd: "down" });
       await db.amneziaWgConfig.update({ where: { id: CONFIG_ID }, data: { enabled: false } });
       return;
     }
 
+    abortAllAwgScanLeases("Port scan aborted because AmneziaWG was restarted");
     const secret = JSON.parse(
       decryptUtf8({
         encryptedData: row.encryptedData,
@@ -225,6 +246,7 @@ export async function setAwgEnabled(enabled: boolean, userId: string): Promise<v
       );
       await reconcileAwgRoutesUnlocked();
     } catch (error) {
+      await awgHelperRequest({ cmd: "down" }).catch(() => undefined);
       await db.amneziaWgConfig.update({ where: { id: CONFIG_ID }, data: { enabled: false } });
       throw error;
     }
@@ -242,6 +264,7 @@ export async function setAwgEnabled(enabled: boolean, userId: string): Promise<v
 export async function deleteAwgConfig(userId: string): Promise<void> {
   await awgGate.exclusive(async () => {
     await requireLeader();
+    abortAllAwgScanLeases("Port scan aborted because AmneziaWG config was deleted");
     await awgHelperRequest({ cmd: "down" }).catch((error) => {
       if (error instanceof AwgHelperError) {
         return;
@@ -295,10 +318,14 @@ export async function reconcileAwgRoutesUnlocked(): Promise<void> {
   if (!listed.up) return;
 
   const resolvedByHost = new Map<string, string | null>();
+  const rejectedHosts = new Set<string>();
   for (const host of hosts) {
     try {
       resolvedByHost.set(host.toLowerCase(), canonicalIpv4(await resolveAwgIp(host, row)));
     } catch (error) {
+      if (error instanceof AwgPolicyError) {
+        rejectedHosts.add(host.toLowerCase());
+      }
       log.warn(
         { host, error: error instanceof Error ? error.message : String(error) },
         "Skipped AmneziaWG route",
@@ -312,42 +339,79 @@ export async function reconcileAwgRoutesUnlocked(): Promise<void> {
     records: normalizeRouteRecords(listed.records),
     kernelIps: parseKernelRoutes(listed.kernel),
     resolvedByHost,
+    rejectedHosts,
+    leasedIps: getActiveAwgScanIpsForHosts(hosts),
   });
+
+  const plannedIps = new Set(planned.records.map((record) => record.ip));
+  abortRemovedAwgScanLeases(
+    hosts,
+    plannedIps,
+    "Port scan aborted because AmneziaWG route was removed for this node",
+  );
+
   await awgHelperRequest({ cmd: "sync-routes", routes: planned.records });
 }
 
 export async function restoreAwgOnStartup(): Promise<void> {
-  const row = await db.amneziaWgConfig.findUnique({ where: { id: CONFIG_ID } });
-  if (!row?.enabled) {
-    return;
-  }
-  const leader = await ensureAwgLeaderLock();
-  if (!leader) {
-    log.warn("AmneziaWG tunnel left down because another instance holds it");
-    return;
+  if (globalForAwgRestore.__ufwAwgRestorePromise) {
+    return globalForAwgRestore.__ufwAwgRestorePromise;
   }
 
-  const secret = JSON.parse(
-    decryptUtf8({
-      encryptedData: row.encryptedData,
-      iv: row.iv,
-      authTag: row.authTag,
-      keyVersion: row.keyVersion,
-    }),
-  ) as StoredSecret;
+  const runRestore = async () => {
+    const initial = await db.amneziaWgConfig.findUnique({ where: { id: CONFIG_ID } });
+    if (!initial?.enabled) {
+      return;
+    }
+    const leader = await ensureAwgLeaderLock();
+    if (!leader) {
+      log.warn("AmneziaWG tunnel left down because another instance holds it");
+      return;
+    }
 
-  await awgGate.exclusive(async () => {
-    await awgHelperRequest(
-      {
-        cmd: "apply",
-        address: row.address,
-        mtu: row.mtu,
-        endpointHost: row.endpointHost,
-        endpointPort: row.endpointPort,
-        setconf: secret.setconf,
-      },
-      30_000,
-    );
-    await reconcileAwgRoutesUnlocked();
+    await awgGate.exclusive(async () => {
+      const row = await db.amneziaWgConfig.findUnique({ where: { id: CONFIG_ID } });
+      if (!row?.enabled) {
+        return;
+      }
+      const status = await awgHelperRequest<AwgHelperStatus>({ cmd: "status" }, 3000).catch(
+        () => null,
+      );
+      if (status?.up) {
+        await reconcileAwgRoutesUnlocked();
+        return;
+      }
+
+      abortAllAwgScanLeases("Port scan aborted because AmneziaWG was restored");
+      const secret = JSON.parse(
+        decryptUtf8({
+          encryptedData: row.encryptedData,
+          iv: row.iv,
+          authTag: row.authTag,
+          keyVersion: row.keyVersion,
+        }),
+      ) as StoredSecret;
+
+      await awgHelperRequest(
+        {
+          cmd: "apply",
+          address: row.address,
+          mtu: row.mtu,
+          endpointHost: row.endpointHost,
+          endpointPort: row.endpointPort,
+          setconf: secret.setconf,
+        },
+        30_000,
+      );
+      await reconcileAwgRoutesUnlocked();
+    });
+  };
+
+  const promise = runRestore().finally(() => {
+    if (globalForAwgRestore.__ufwAwgRestorePromise === promise) {
+      globalForAwgRestore.__ufwAwgRestorePromise = null;
+    }
   });
+  globalForAwgRestore.__ufwAwgRestorePromise = promise;
+  return promise;
 }

@@ -1,21 +1,28 @@
-const IPV4 =
-  /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|[01]?\d?\d)){3})$/;
+import {
+  isNonCanonicalIpv4Like,
+  isValidHostnameSyntax,
+  parseStrictIpv4ToInt,
+} from "@/lib/validations/ssh-host";
 
 export const AWG_INTERFACE = "awg0";
 
+/** Thrown when an AWG destination is rejected by static/routing policy (distinct from transient DNS errors). */
+export class AwgPolicyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AwgPolicyError";
+  }
+}
+
 export function isIpv4(value: string): boolean {
-  return IPV4.test(value.trim());
+  return parseStrictIpv4ToInt(value.trim()) !== null;
 }
 
 export function ipv4ToInt(ip: string): number | null {
-  if (!isIpv4(ip)) {
-    return null;
-  }
-  const parts = ip.trim().split(".").map((part) => Number(part));
-  return (((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0);
+  return parseStrictIpv4ToInt(ip.trim());
 }
 
-/** Kernel and wire form: no leading zeros. */
+/** Kernel and wire form: strict dotted-quad IPv4 with no leading zeros. */
 export function canonicalIpv4(ip: string): string | null {
   const value = ipv4ToInt(ip);
   if (value === null) return null;
@@ -28,7 +35,14 @@ export function canonicalIpv4(ip: string): string | null {
 }
 
 export function ipv4InCidr(ip: string, cidr: string): boolean {
-  const [network, prefixRaw] = cidr.split("/");
+  const parts = cidr.trim().split("/");
+  if (parts.length > 2) {
+    return false;
+  }
+  const [network, prefixRaw] = parts;
+  if (prefixRaw !== undefined && !/^(?:0|[1-9]\d?)$/.test(prefixRaw)) {
+    return false;
+  }
   const prefix = prefixRaw === undefined ? 32 : Number(prefixRaw);
   const ipInt = ipv4ToInt(ip);
   const networkInt = network ? ipv4ToInt(network) : null;
@@ -47,6 +61,7 @@ export function awgDestinationBlockReason(
   ip: string,
   options: {
     endpointIp?: string | null;
+    endpointIps?: readonly string[];
     tunnelAddress?: string | null;
     containerCidrs?: string[];
   } = {},
@@ -57,6 +72,11 @@ export function awgDestinationBlockReason(
     return "AmneziaWG destinations must be IPv4";
   }
 
+  const target = canonicalIpv4(trimmed);
+  if (!target) {
+    return "AmneziaWG destinations must be IPv4";
+  }
+
   const first = value >>> 24;
   if (first === 0 || first === 127 || first >= 224) {
     return "Resolved IP is not allowed";
@@ -64,15 +84,24 @@ export function awgDestinationBlockReason(
   if (first === 169 && ((value >>> 16) & 0xff) === 254) {
     return "Resolved IP is not allowed";
   }
-  const endpoint = options.endpointIp ? canonicalIpv4(options.endpointIp) : null;
-  if (endpoint && canonicalIpv4(trimmed) === endpoint) {
-    return "Use the node address inside the VPN, not the Amnezia endpoint";
+
+  const endpointCandidates = [
+    ...(options.endpointIp ? [options.endpointIp] : []),
+    ...(options.endpointIps ?? []),
+  ];
+  for (const candidate of endpointCandidates) {
+    const endpoint = canonicalIpv4(candidate);
+    if (endpoint && target === endpoint) {
+      return "Use the node address inside the VPN, not the Amnezia endpoint";
+    }
   }
-  if (options.tunnelAddress && trimmed === options.tunnelAddress.trim()) {
+
+  const tunnel = options.tunnelAddress ? canonicalIpv4(options.tunnelAddress) : null;
+  if (tunnel && target === tunnel) {
     return "Resolved IP is not allowed";
   }
   for (const cidr of options.containerCidrs ?? []) {
-    if (ipv4InCidr(trimmed, cidr)) {
+    if (ipv4InCidr(target, cidr)) {
       return "Resolved IP is inside the container network";
     }
   }
@@ -87,26 +116,37 @@ export function validateAwgHost(host: string): string | null {
   if (trimmed.length > 253) {
     return "Host is too long";
   }
-  const normalized = trimmed.toLowerCase();
-  if (
-    normalized === "localhost" ||
-    normalized === "localhost.localdomain" ||
-    normalized === "metadata.google.internal" ||
-    normalized === "host.docker.internal"
-  ) {
-    return "Host is not allowed";
-  }
   if (trimmed.includes(":")) {
     return "AmneziaWG destinations must be IPv4";
   }
   if (isIpv4(trimmed)) {
     return awgDestinationBlockReason(trimmed);
   }
-  if (!/^[a-z0-9.-]+$/i.test(trimmed) || trimmed.startsWith("-") || trimmed.endsWith("-")) {
+
+  const normalized = trimmed.toLowerCase();
+  if (normalized.includes("..")) {
     return "Host contains invalid characters";
   }
-  if (normalized.endsWith(".local") || normalized.endsWith(".internal")) {
+  const canonicalName = normalized.endsWith(".") ? normalized.slice(0, -1) : normalized;
+  if (!canonicalName) {
+    return "Host is required";
+  }
+  if (isNonCanonicalIpv4Like(canonicalName)) {
+    return "AmneziaWG destinations must be IPv4";
+  }
+  if (
+    canonicalName === "localhost" ||
+    canonicalName === "localhost.localdomain" ||
+    canonicalName === "metadata.google.internal" ||
+    canonicalName === "host.docker.internal"
+  ) {
     return "Host is not allowed";
+  }
+  if (canonicalName.endsWith(".local") || canonicalName.endsWith(".internal")) {
+    return "Host is not allowed";
+  }
+  if (!isValidHostnameSyntax(trimmed)) {
+    return "Host contains invalid characters";
   }
   return null;
 }

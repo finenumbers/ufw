@@ -11,6 +11,7 @@ import type { NaabuDiscoveryRow, NmapEnrichmentRow } from "@/types/port-scan";
 
 export async function runNaabuDiscovery(
   target: string,
+  signal?: AbortSignal,
 ): Promise<{ rows: NaabuDiscoveryRow[]; stderr: string }> {
   const args = [
     "-host",
@@ -22,7 +23,15 @@ export async function runNaabuDiscovery(
     "c",
   ];
 
-  const result = await runCommand("naabu", args, getPortScanNaabuTimeoutMs());
+  const result = await runCommand("naabu", args, getPortScanNaabuTimeoutMs(), signal);
+
+  if (result.aborted) {
+    throw new Error(
+      typeof signal?.reason === "string"
+        ? signal.reason
+        : "Port scan aborted because AmneziaWG changed",
+    );
+  }
 
   if (result.timedOut) {
     throw new Error("Port discovery timed out");
@@ -39,6 +48,7 @@ export async function runNaabuDiscovery(
 export async function runNmapEnrichment(
   target: string,
   discovery: NaabuDiscoveryRow[],
+  signal?: AbortSignal,
 ): Promise<{ rows: NmapEnrichmentRow[]; stderr: string }> {
   const capped = discovery.slice(0, getPortScanMaxNmapPorts());
   if (capped.length === 0) {
@@ -62,7 +72,15 @@ export async function runNmapEnrichment(
     target,
   ];
 
-  const result = await runCommand("nmap", args, getPortScanNmapTimeoutMs());
+  const result = await runCommand("nmap", args, getPortScanNmapTimeoutMs(), signal);
+
+  if (result.aborted) {
+    throw new Error(
+      typeof signal?.reason === "string"
+        ? signal.reason
+        : "Port scan aborted because AmneziaWG changed",
+    );
+  }
 
   if (result.timedOut) {
     throw new Error("Service enrichment timed out");

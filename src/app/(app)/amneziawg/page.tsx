@@ -12,7 +12,8 @@ export const dynamic = "force-dynamic";
 export default async function AmneziaWgPage() {
   await requireSession();
   const t = await getTranslations("awg");
-  const [status, routes] = await Promise.all([getAwgPublicStatus(), listAwgRoutes()]);
+  const status = await getAwgPublicStatus();
+  const routes = await listAwgRoutes();
 
   return (
     <div className="space-y-6">

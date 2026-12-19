@@ -1,19 +1,87 @@
 import { spawn } from "node:child_process";
+import dns from "node:dns/promises";
 import fs from "node:fs";
 import net from "node:net";
-import dns from "node:dns/promises";
+import { StringDecoder } from "node:string_decoder";
 
 const SOCKET_PATH = "/run/awg/helper.sock";
 const STATE_PATH = "/run/awg/state.json";
 const ROUTES_PATH = "/run/awg/routes";
 const CONF_PATH = "/run/awg/awg0.conf";
 const IFACE = "awg0";
+const AWG_SOCK_PATH = `/var/run/amneziawg/${IFACE}.sock`;
 const PATH_VALUE = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 const MAX_RESTARTS = 3;
+const MAX_IPC_BYTES = 1_000_000;
+const MAX_CHILD_OUTPUT_BYTES = 2_000_000;
+const IPC_SOCKET_TIMEOUT_MS = 30_000;
 
-const env = { ...process.env, PATH: PATH_VALUE, WG_PROCESS_FOREGROUND: "1", LOG_LEVEL: "error" };
+const CHILD_ENV = {
+  PATH: PATH_VALUE,
+  LC_ALL: "C",
+  LANG: "C",
+  WG_PROCESS_FOREGROUND: "1",
+  LOG_LEVEL: "error",
+};
+
+const IPV4_OCTET = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]\\d|\\d)";
+const IPV4_REGEX = new RegExp(`^${IPV4_OCTET}(?:\\.${IPV4_OCTET}){3}$`);
+
+const INTERFACE_KEYS = new Map(
+  [
+    "PrivateKey",
+    "ListenPort",
+    "FwMark",
+    "Jc",
+    "Jmin",
+    "Jmax",
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "H1",
+    "H2",
+    "H3",
+    "H4",
+    "I1",
+    "I2",
+    "I3",
+    "I4",
+    "I5",
+    "HeaderProtectionKey",
+    "ContentPaddingAddition",
+    "RekeyAfterTime",
+    "RekeyTimeout",
+    "RejectAfterTime",
+    "KeepaliveTimeout",
+    "MaxHandshakeAttempts",
+    "RandomTrailers",
+    "DisableCookies",
+  ].map((key) => [key.toLowerCase(), key]),
+);
+
+const PEER_KEYS = new Map(
+  [
+    "PublicKey",
+    "PresharedKey",
+    "AllowedIPs",
+    "Endpoint",
+    "PersistentKeepalive",
+    "AdvancedSecurity",
+  ].map((key) => [key.toLowerCase(), key]),
+);
+
+const PROTECTED_DB_IPS = new Set(
+  String(process.env.AWG_DB_IPS ?? "")
+    .split(",")
+    .map((entry) => canonicalIpv4(entry))
+    .filter(Boolean),
+);
+
+const CONFIGURED_SOCKET_GID = parseGid(process.env.AWG_SOCKET_GID);
 
 let daemon = null;
+let daemonExitPromise = null;
 let daemonError = "";
 let lastApply = null;
 let restartCount = 0;
@@ -21,71 +89,191 @@ let stopping = false;
 let lastError = "";
 let restartTimer = null;
 let generation = 0;
+let tmpSeq = 0;
+let mutationChain = Promise.resolve();
+
+function parseGid(raw) {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const num = Number(raw);
+  return Number.isInteger(num) && num >= 0 ? num : null;
+}
+
+function resolveNodejsGid() {
+  if (CONFIGURED_SOCKET_GID !== null) {
+    return CONFIGURED_SOCKET_GID;
+  }
+  try {
+    const groups = fs.readFileSync("/etc/group", "utf8");
+    for (const line of groups.split("\n")) {
+      const parts = line.split(":");
+      if (parts[0] === "nodejs" && parts[2] !== undefined) {
+        const gid = parseGid(parts[2]);
+        if (gid !== null) return gid;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function enqueueMutation(fn) {
+  const runTask = () => Promise.resolve().then(fn);
+  const next = mutationChain.then(runTask, runTask);
+  mutationChain = next.catch(() => {});
+  return next;
+}
 
 function redact(text) {
   return String(text).replace(/[A-Za-z0-9+/]{32,}={0,2}/g, "[redacted]").slice(0, 400);
 }
 
+function writeFileAtomic(filePath, content, mode = 0o600) {
+  const tmpPath = `${filePath}.tmp.${process.pid}.${++tmpSeq}`;
+  try {
+    fs.writeFileSync(tmpPath, content, { mode });
+    fs.renameSync(tmpPath, filePath);
+  } catch (error) {
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // ignore cleanup errors
+    }
+    throw error;
+  }
+}
+
 function run(command, args, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { env });
+    const child = spawn(command, args, {
+      env: CHILD_ENV,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const outDecoder = new StringDecoder("utf8");
+    const errDecoder = new StringDecoder("utf8");
     let stdout = "";
     let stderr = "";
+    let outBytes = 0;
+    let errBytes = 0;
+    let settled = false;
+
+    const finish = (cb, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      cb(value);
+    };
+
     const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`${command} timed out`));
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // already dead
+      }
+      finish(reject, new Error(`${command} timed out`));
     }, timeoutMs);
+
     child.stdout.on("data", (chunk) => {
-      stdout += chunk.toString();
+      if (outBytes >= MAX_CHILD_OUTPUT_BYTES) return;
+      const remaining = MAX_CHILD_OUTPUT_BYTES - outBytes;
+      const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+      outBytes += slice.length;
+      stdout += outDecoder.write(slice);
     });
     child.stderr.on("data", (chunk) => {
-      stderr += chunk.toString();
+      if (errBytes >= MAX_CHILD_OUTPUT_BYTES) return;
+      const remaining = MAX_CHILD_OUTPUT_BYTES - errBytes;
+      const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+      errBytes += slice.length;
+      stderr += errDecoder.write(slice);
     });
     child.on("error", (error) => {
-      clearTimeout(timer);
-      reject(error);
+      finish(reject, error);
     });
     child.on("close", (code) => {
-      clearTimeout(timer);
+      stdout += outDecoder.end();
+      stderr += errDecoder.end();
       if (code === 0) {
-        resolve({ stdout, stderr });
+        finish(resolve, { stdout, stderr });
         return;
       }
-      reject(new Error(redact(stderr || stdout || `${command} exited ${code}`)));
+      finish(reject, new Error(redact(stderr || stdout || `${command} exited ${code}`)));
     });
   });
 }
 
 function isIpv4(ip) {
-  const parts = ip.split(".");
-  if (parts.length !== 4) return false;
-  return parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+  return typeof ip === "string" && IPV4_REGEX.test(ip.trim());
+}
+
+function canonicalIpv4(ip) {
+  const text = String(ip ?? "").trim();
+  if (!IPV4_REGEX.test(text)) return null;
+  return text;
 }
 
 function ipv4ToInt(ip) {
-  const parts = ip.split(".").map((part) => Number(part));
+  const canonical = canonicalIpv4(ip);
+  if (!canonical) return null;
+  const parts = canonical.split(".").map((part) => Number(part));
   return (((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0);
 }
 
+function isReservedIpv4(ip) {
+  const value = ipv4ToInt(ip);
+  if (value === null) return true;
+  const first = value >>> 24;
+  return first === 0 || first === 127 || first >= 224 || (first === 169 && ((value >>> 16) & 0xff) === 254);
+}
+
 function ipv4InCidr(ip, cidr) {
-  const [network, prefixRaw] = cidr.split("/");
+  const parts = String(cidr ?? "").trim().split("/");
+  if (parts.length > 2) return false;
+  const [network, prefixRaw] = parts;
+  if (prefixRaw !== undefined && !/^(?:0|[1-9]\d?)$/.test(prefixRaw)) {
+    return false;
+  }
   const prefix = prefixRaw === undefined ? 32 : Number(prefixRaw);
-  if (!isIpv4(ip) || !isIpv4(network) || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) {
+  const ipInt = ipv4ToInt(ip);
+  const networkInt = ipv4ToInt(network);
+  if (ipInt === null || networkInt === null || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) {
     return false;
   }
   if (prefix === 0) return true;
   const mask = (0xffffffff << (32 - prefix)) >>> 0;
-  return (ipv4ToInt(ip) & mask) === (ipv4ToInt(network) & mask);
+  return (ipInt & mask) === (networkInt & mask);
 }
 
 async function localCidrs() {
   const { stdout } = await run("ip", ["-4", "-o", "addr", "show"]);
   const cidrs = [];
   for (const line of stdout.split("\n")) {
-    const match = line.match(/\binet\s+(\d+\.\d+\.\d+\.\d+\/\d+)/);
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const ifaceMatch = trimmed.match(/^\d+:\s+([^\s:@]+)/);
+    if (ifaceMatch && ifaceMatch[1] === IFACE) {
+      continue;
+    }
+    const match = trimmed.match(/\binet\s+(\d+\.\d+\.\d+\.\d+\/\d+)/);
     if (match) cidrs.push(match[1]);
   }
   return cidrs;
+}
+
+function readResolvConfIps() {
+  const ips = new Set();
+  try {
+    const text = fs.readFileSync("/etc/resolv.conf", "utf8");
+    for (const line of text.split("\n")) {
+      const match = line.match(/^\s*nameserver\s+(\S+)/);
+      if (!match) continue;
+      const ip = canonicalIpv4(match[1]);
+      if (ip) ips.add(ip);
+    }
+  } catch {
+    // ignore unreadable resolv.conf
+  }
+  return ips;
 }
 
 function readState() {
@@ -94,12 +282,6 @@ function readState() {
   } catch {
     return null;
   }
-}
-
-function canonicalIpv4(ip) {
-  const text = String(ip ?? "").trim();
-  if (!isIpv4(text)) return null;
-  return text.split(".").map((part) => String(Number(part))).join(".");
 }
 
 function validRouteHost(host) {
@@ -131,7 +313,7 @@ function readRouteRecords() {
 
 function writeRouteRecords(records) {
   const lines = records.map((record) => (record.host ? `${record.ip}\t${record.host}` : record.ip));
-  fs.writeFileSync(ROUTES_PATH, lines.length ? `${lines.join("\n")}\n` : "", { mode: 0o600 });
+  writeFileAtomic(ROUTES_PATH, lines.length ? `${lines.join("\n")}\n` : "", 0o600);
 }
 
 function kernelHostIps(dump) {
@@ -157,41 +339,239 @@ async function readKernelDump() {
   return dump;
 }
 
-async function endpointIp() {
-  const state = readState();
+async function readAwgDumpPeer() {
+  const { stdout } = await run("awg", ["show", IFACE, "dump"]);
+  const lines = stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length < 2) {
+    return null;
+  }
+  const cols = lines[1].split("\t");
+  const endpointRaw = cols[2] ?? "";
+  let endpointIp = null;
+  if (endpointRaw && endpointRaw !== "(none)") {
+    const colon = endpointRaw.lastIndexOf(":");
+    if (colon > 0) {
+      endpointIp = canonicalIpv4(endpointRaw.slice(0, colon));
+    }
+  }
+  const handshake = Number(cols[4] ?? 0);
+  const rx = Number(cols[5] ?? 0);
+  const tx = Number(cols[6] ?? 0);
+  return {
+    endpointIp,
+    latestHandshake: Number.isFinite(handshake) && handshake > 0 ? handshake : null,
+    rx: Number.isFinite(rx) ? rx : 0,
+    tx: Number.isFinite(tx) ? tx : 0,
+  };
+}
+
+async function collectBlockedEndpointIps(state) {
+  const blocked = new Set();
   if (!state?.endpointHost) {
     throw new Error("AmneziaWG is down");
   }
-  if (isIpv4(state.endpointHost)) {
-    return state.endpointHost;
+  const host = String(state.endpointHost).trim();
+  const literal = canonicalIpv4(host);
+  if (literal) {
+    blocked.add(literal);
+  } else {
+    const looked = await dns.lookup(host, { family: 4, all: true });
+    for (const entry of looked) {
+      const ip = canonicalIpv4(entry.address);
+      if (ip) blocked.add(ip);
+    }
   }
-  const looked = await dns.lookup(state.endpointHost, { family: 4 });
-  return looked.address;
+  try {
+    const peer = await readAwgDumpPeer();
+    if (peer?.endpointIp) {
+      blocked.add(peer.endpointIp);
+    }
+  } catch {
+    // tunnel might be starting; static/DNS endpoint IPs still checked
+  }
+  return blocked;
+}
+
+async function assertTunnelAddressAllowed(address) {
+  const canonical = canonicalIpv4(address);
+  if (!canonical || isReservedIpv4(canonical)) {
+    throw new Error("AmneziaWG address is not allowed");
+  }
+  if (PROTECTED_DB_IPS.has(canonical) || readResolvConfIps().has(canonical)) {
+    throw new Error("AmneziaWG address is not allowed");
+  }
+  for (const cidr of await localCidrs()) {
+    if (ipv4InCidr(canonical, cidr)) {
+      throw new Error("AmneziaWG address is inside the container network");
+    }
+  }
+  return canonical;
 }
 
 async function assertRouteAllowed(ip) {
-  if (!isIpv4(ip)) {
+  const target = canonicalIpv4(ip);
+  if (!target) {
     throw new Error("Only IPv4 host routes are allowed");
   }
-  const value = ipv4ToInt(ip);
-  const first = value >>> 24;
-  if (first === 0 || first === 127 || first >= 224 || (first === 169 && ((value >>> 16) & 0xff) === 254)) {
+  if (isReservedIpv4(target)) {
     throw new Error("Resolved IP is not allowed");
   }
   const state = readState();
-  if (state?.address && ip === state.address) {
+  const tunnelAddress = state?.address ? canonicalIpv4(state.address) : null;
+  if (tunnelAddress && target === tunnelAddress) {
     throw new Error("Resolved IP is not allowed");
   }
-  const endpoint = canonicalIpv4(await endpointIp());
-  const target = canonicalIpv4(ip);
-  if (endpoint && target && target === endpoint) {
+  const endpoints = await collectBlockedEndpointIps(state);
+  if (endpoints.has(target)) {
     throw new Error("Use the node address inside the VPN, not the Amnezia endpoint");
   }
+  if (PROTECTED_DB_IPS.has(target) || readResolvConfIps().has(target)) {
+    throw new Error("Resolved IP is not allowed");
+  }
   for (const cidr of await localCidrs()) {
-    if (ipv4InCidr(ip, cidr)) {
+    if (ipv4InCidr(target, cidr)) {
       throw new Error("Resolved IP is inside the container network");
     }
   }
+}
+
+function parseEndpointFromSetconf(value) {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed || trimmed.startsWith("[")) {
+    throw new Error("Invalid AmneziaWG endpoint");
+  }
+  const colon = trimmed.lastIndexOf(":");
+  if (colon <= 0) {
+    throw new Error("Invalid AmneziaWG endpoint");
+  }
+  const host = trimmed.slice(0, colon).trim();
+  const portRaw = trimmed.slice(colon + 1).trim();
+  if (!/^(?:[1-9]\d{0,4})$/.test(portRaw)) {
+    throw new Error("Invalid AmneziaWG endpoint");
+  }
+  const port = Number(portRaw);
+  if (!host || /\s/.test(host) || host.includes(":") || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("Invalid AmneziaWG endpoint");
+  }
+  // Reject non-canonical all-numeric / octal IPv4 forms
+  const labels = host.replace(/\.$/, "").split(".");
+  if (labels.every((label) => /^(?:\d+|0x[0-9a-f]+)$/i.test(label)) && !isIpv4(host)) {
+    throw new Error("Invalid AmneziaWG endpoint");
+  }
+  return { endpointHost: host, endpointPort: port };
+}
+
+function parseAndValidateSetconf(raw) {
+  if (typeof raw !== "string" || Buffer.byteLength(raw, "utf8") > 64 * 1024) {
+    throw new Error("Invalid AmneziaWG config");
+  }
+  const text = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  let section = "none";
+  let interfaces = 0;
+  let peers = 0;
+  const seenInterfaceKeys = new Set();
+  const seenPeerKeys = new Set();
+  const interfaceLines = [];
+  const peerLines = [];
+  const allowedIpEntries = [];
+  let endpointHost = null;
+  let endpointPort = null;
+  let hasPrivateKey = false;
+  let hasPublicKey = false;
+
+  for (const rawLine of text.split("\n")) {
+    const hash = rawLine.indexOf("#");
+    const line = (hash === -1 ? rawLine : rawLine.slice(0, hash)).trim();
+    if (!line) continue;
+
+    if (/^\[interface\]$/i.test(line)) {
+      interfaces += 1;
+      if (interfaces > 1) throw new Error("AmneziaWG config must contain one interface");
+      section = "interface";
+      continue;
+    }
+    if (/^\[peer\]$/i.test(line)) {
+      peers += 1;
+      if (peers > 1) throw new Error("AmneziaWG config must contain one peer");
+      section = "peer";
+      continue;
+    }
+    if (section === "none" || line.startsWith("[")) {
+      throw new Error("Refusing to apply an invalid AmneziaWG config");
+    }
+
+    const eq = line.indexOf("=");
+    if (eq <= 0) {
+      throw new Error("Refusing to apply an invalid AmneziaWG config");
+    }
+    const rawKey = line.slice(0, eq).trim();
+    const value = line.slice(eq + 1).trim();
+    if (!rawKey || !value) {
+      throw new Error("Refusing to apply an invalid AmneziaWG config");
+    }
+    const lowerKey = rawKey.toLowerCase();
+
+    if (section === "interface") {
+      const canonicalKey = INTERFACE_KEYS.get(lowerKey);
+      if (!canonicalKey) {
+        throw new Error("Refusing to apply a config that changes routes or runs scripts");
+      }
+      if (seenInterfaceKeys.has(canonicalKey)) {
+        throw new Error("Duplicate AmneziaWG interface field");
+      }
+      seenInterfaceKeys.add(canonicalKey);
+      if (canonicalKey === "ListenPort") {
+        if (!/^\d+$/.test(value)) {
+          throw new Error("Invalid AmneziaWG ListenPort");
+        }
+        const port = Number(value);
+        if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+          throw new Error("AmneziaWG ListenPort must be between 1024 and 65535");
+        }
+      }
+      if (canonicalKey === "PrivateKey") {
+        hasPrivateKey = true;
+      }
+      interfaceLines.push(`${canonicalKey} = ${value}`);
+      continue;
+    }
+
+    const canonicalKey = PEER_KEYS.get(lowerKey);
+    if (!canonicalKey) {
+      throw new Error("Refusing to apply a config that changes routes or runs scripts");
+    }
+    if (canonicalKey === "AllowedIPs") {
+      allowedIpEntries.push(value);
+      continue;
+    }
+    if (seenPeerKeys.has(canonicalKey)) {
+      throw new Error("Duplicate AmneziaWG peer field");
+    }
+    seenPeerKeys.add(canonicalKey);
+
+    if (canonicalKey === "Endpoint") {
+      const parsed = parseEndpointFromSetconf(value);
+      endpointHost = parsed.endpointHost;
+      endpointPort = parsed.endpointPort;
+      peerLines.push(`Endpoint = ${endpointHost}:${endpointPort}`);
+      continue;
+    }
+    if (canonicalKey === "PublicKey") {
+      hasPublicKey = true;
+    }
+    peerLines.push(`${canonicalKey} = ${value}`);
+  }
+
+  if (interfaces !== 1 || peers !== 1 || !hasPrivateKey || !hasPublicKey || !endpointHost || !endpointPort || allowedIpEntries.length === 0) {
+    throw new Error("Invalid AmneziaWG config");
+  }
+
+  peerLines.push(`AllowedIPs = ${allowedIpEntries.join(", ")}`);
+  const setconf = `[Interface]\n${interfaceLines.join("\n")}\n\n[Peer]\n${peerLines.join("\n")}\n`;
+  return { setconf, endpointHost, endpointPort };
 }
 
 function sleep(ms) {
@@ -200,7 +580,7 @@ function sleep(ms) {
 
 async function waitForSocket() {
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    if (fs.existsSync(`/var/run/amneziawg/${IFACE}.sock`)) {
+    if (fs.existsSync(AWG_SOCK_PATH)) {
       return;
     }
     if (!daemon) {
@@ -214,35 +594,43 @@ async function waitForSocket() {
 async function configure(apply) {
   fs.mkdirSync("/run/awg", { recursive: true, mode: 0o750 });
   fs.mkdirSync("/var/run/amneziawg", { recursive: true, mode: 0o755 });
-  if (/\b(?:DNS|Table|Address|PreUp|PostUp|PreDown|PostDown|SaveConfig)\s*=/.test(apply.setconf)) {
-    throw new Error("Refusing to apply a config that changes routes or runs scripts");
-  }
-  fs.writeFileSync(CONF_PATH, apply.setconf, { mode: 0o600 });
-  fs.writeFileSync(
+
+  writeFileAtomic(
     STATE_PATH,
     JSON.stringify({
       address: apply.address,
       endpointHost: apply.endpointHost,
       endpointPort: apply.endpointPort,
     }),
-    { mode: 0o600 },
+    0o600,
   );
-  await waitForSocket();
-  let configured = false;
-  let last = "awg setconf failed";
-  for (let attempt = 0; attempt < 10; attempt += 1) {
+
+  fs.writeFileSync(CONF_PATH, apply.setconf, { mode: 0o600 });
+  try {
+    await waitForSocket();
+    let configured = false;
+    let last = "awg setconf failed";
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      try {
+        await run("awg", ["setconf", IFACE, CONF_PATH]);
+        configured = true;
+        break;
+      } catch (error) {
+        last = error instanceof Error ? error.message : String(error);
+        await sleep(100);
+      }
+    }
+    if (!configured) {
+      throw new Error(last);
+    }
+  } finally {
     try {
-      await run("awg", ["setconf", IFACE, CONF_PATH]);
-      configured = true;
-      break;
-    } catch (error) {
-      last = error instanceof Error ? error.message : String(error);
-      await sleep(100);
+      fs.unlinkSync(CONF_PATH);
+    } catch {
+      // already removed
     }
   }
-  if (!configured) {
-    throw new Error(last);
-  }
+
   await run("ip", ["addr", "replace", `${apply.address}/32`, "dev", IFACE]);
   await run("ip", ["link", "set", "dev", IFACE, "mtu", String(apply.mtu), "up"]);
   await run("iptables", [
@@ -290,9 +678,33 @@ function scheduleRestart() {
   }
   restartCount += 1;
   const apply = lastApply;
+  const expectedGen = generation;
   restartTimer = setTimeout(() => {
     restartTimer = null;
-    startDaemon(apply).catch((error) => {
+    enqueueMutation(async () => {
+      if (stopping || lastApply !== apply || generation !== expectedGen) {
+        return;
+      }
+      const savedRecords = readRouteRecords();
+      try {
+        fs.unlinkSync(AWG_SOCK_PATH);
+      } catch {
+        // already gone
+      }
+      await run("ip", ["link", "del", "dev", IFACE]).catch(() => {});
+      await startDaemon(apply);
+      lastError = "";
+      const restoredIps = new Set();
+      for (const record of savedRecords) {
+        if (restoredIps.has(record.ip)) continue;
+        restoredIps.add(record.ip);
+        try {
+          await replaceRoute(record.ip);
+        } catch {
+          // keep restoring other routes
+        }
+      }
+    }).catch((error) => {
       lastError = redact(error instanceof Error ? error.message : String(error));
     });
   }, 1000 * restartCount);
@@ -304,19 +716,37 @@ function startDaemon(apply) {
   stopping = false;
   daemonError = "";
   const child = spawn("/usr/local/bin/amneziawg-go", ["-f", IFACE], {
-    env,
+    env: CHILD_ENV,
     stdio: ["ignore", "ignore", "pipe"],
   });
+  let resolveExit;
+  const exitPromise = new Promise((resolve) => {
+    resolveExit = resolve;
+  });
   daemon = child;
+  daemonExitPromise = exitPromise;
+
+  const stderrDecoder = new StringDecoder("utf8");
   child.stderr.on("data", (chunk) => {
-    daemonError = (daemonError + chunk.toString()).slice(-2000);
+    daemonError = (daemonError + stderrDecoder.write(chunk)).slice(-2000);
+  });
+  child.on("error", (error) => {
+    daemonError = (daemonError + String(error?.message || error)).slice(-2000);
+    resolveExit();
+    if (daemon === child) {
+      daemon = null;
+      daemonExitPromise = null;
+    }
   });
   child.on("exit", () => {
+    daemonError = (daemonError + stderrDecoder.end()).slice(-2000);
+    resolveExit();
     if (token !== generation) {
       return;
     }
     if (daemon === child) {
       daemon = null;
+      daemonExitPromise = null;
     }
     scheduleRestart();
   });
@@ -331,11 +761,61 @@ async function applyConfig(payload) {
   if (!Number.isInteger(mtu) || mtu < 1280 || mtu > 1500) {
     throw new Error("AmneziaWG MTU must be between 1280 and 1500");
   }
+  const parsed = parseAndValidateSetconf(payload.setconf);
+  if (
+    payload.endpointHost !== undefined &&
+    String(payload.endpointHost).trim().toLowerCase() !== parsed.endpointHost.toLowerCase()
+  ) {
+    throw new Error("AmneziaWG endpoint mismatch");
+  }
+  if (
+    payload.endpointPort !== undefined &&
+    Number(payload.endpointPort) !== parsed.endpointPort
+  ) {
+    throw new Error("AmneziaWG endpoint mismatch");
+  }
+
   await downTunnel(false);
-  lastApply = payload;
-  restartCount = 0;
+  const address = await assertTunnelAddressAllowed(payload.address);
+  const validated = {
+    address,
+    mtu,
+    endpointHost: parsed.endpointHost,
+    endpointPort: parsed.endpointPort,
+    setconf: parsed.setconf,
+  };
+
   lastError = "";
-  await startDaemon(payload);
+  try {
+    await startDaemon(validated);
+    lastApply = validated;
+    restartCount = 0;
+  } catch (error) {
+    lastError = redact(error instanceof Error ? error.message : String(error));
+    await downTunnel(true);
+    throw error;
+  }
+}
+
+async function waitForDaemonExit(child, exitPromise) {
+  if (!child || !exitPromise) return;
+  try {
+    child.kill("SIGTERM");
+  } catch {
+    return;
+  }
+  const exited = await Promise.race([
+    exitPromise.then(() => true),
+    sleep(3000).then(() => false),
+  ]);
+  if (!exited) {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      return;
+    }
+    await Promise.race([exitPromise, sleep(1000)]);
+  }
 }
 
 async function downTunnel(clearApply) {
@@ -345,9 +825,16 @@ async function downTunnel(clearApply) {
     clearTimeout(restartTimer);
     restartTimer = null;
   }
-  if (daemon) {
-    daemon.kill("SIGTERM");
-    daemon = null;
+  const runningChild = daemon;
+  const runningExit = daemonExitPromise;
+  daemon = null;
+  daemonExitPromise = null;
+  await waitForDaemonExit(runningChild, runningExit);
+
+  try {
+    fs.unlinkSync(AWG_SOCK_PATH);
+  } catch {
+    // already gone
   }
   await run("iptables", [
     "-t",
@@ -381,9 +868,13 @@ async function downTunnel(clearApply) {
 }
 
 async function interfaceUp() {
+  if (!daemon) return false;
   try {
-    await run("ip", ["link", "show", "dev", IFACE]);
-    return Boolean(daemon);
+    const { stdout } = await run("ip", ["-json", "link", "show", "dev", IFACE]);
+    const parsed = JSON.parse(stdout || "[]");
+    if (!Array.isArray(parsed) || parsed.length === 0) return false;
+    const flags = parsed[0]?.flags;
+    return Array.isArray(flags) && flags.includes("UP") && Boolean(daemon);
   } catch {
     return false;
   }
@@ -395,17 +886,12 @@ async function status() {
     return { up: false, latestHandshake: null, rx: 0, tx: 0, error: lastError || null };
   }
   try {
-    const handshakes = await run("awg", ["show", IFACE, "latest-handshakes"]);
-    const transfer = await run("awg", ["show", IFACE, "transfer"]);
-    const handshakeLine = handshakes.stdout.trim().split("\n").find(Boolean) ?? "";
-    const transferLine = transfer.stdout.trim().split("\n").find(Boolean) ?? "";
-    const handshake = Number(handshakeLine.split("\t")[1] ?? 0);
-    const parts = transferLine.split("\t");
+    const peer = await readAwgDumpPeer();
     return {
       up: true,
-      latestHandshake: handshake > 0 ? handshake : null,
-      rx: Number(parts[1] ?? 0),
-      tx: Number(parts[2] ?? 0),
+      latestHandshake: peer?.latestHandshake ?? null,
+      rx: peer?.rx ?? 0,
+      tx: peer?.tx ?? 0,
       error: null,
     };
   } catch (error) {
@@ -420,13 +906,17 @@ async function status() {
 }
 
 async function replaceRoute(ip) {
+  const canonical = canonicalIpv4(ip);
+  if (!canonical) {
+    throw new Error("Only IPv4 host routes are allowed");
+  }
   const state = readState();
   if (!state?.address || !(await interfaceUp())) {
     throw new Error("AmneziaWG is down");
   }
-  await assertRouteAllowed(ip);
-  await run("ip", ["route", "replace", `${ip}/32`, "dev", IFACE, "src", state.address]);
-  const got = await run("ip", ["route", "get", ip]);
+  await assertRouteAllowed(canonical);
+  await run("ip", ["route", "replace", `${canonical}/32`, "dev", IFACE, "src", state.address]);
+  const got = await run("ip", ["route", "get", canonical]);
   return got.stdout.trim();
 }
 
@@ -447,16 +937,9 @@ async function ensureRoute(ip, host) {
     throw new Error("Only IPv4 host routes are allowed");
   }
   const records = readRouteRecords();
-  const previousIps = records
-    .filter((record) => record.host.toLowerCase() === routeHost.toLowerCase())
-    .map((record) => record.ip);
   const routeGet = await replaceRoute(canonical);
   const next = records.filter((record) => record.host.toLowerCase() !== routeHost.toLowerCase());
   next.push({ ip: canonical, host: routeHost });
-  for (const old of new Set(previousIps)) {
-    if (old === canonical || next.some((record) => record.ip === old)) continue;
-    await deleteHostRoute(old);
-  }
   writeRouteRecords(next);
   return { ip: canonical, routeGet };
 }
@@ -533,55 +1016,137 @@ async function listRoutes() {
 async function handle(message) {
   const command = message?.cmd;
   if (command === "status") return status();
-  if (command === "apply") return applyConfig(message);
-  if (command === "down") {
-    await downTunnel(true);
-    lastError = "";
-    return { up: false };
-  }
   if (command === "routes") return listRoutes();
-  if (command === "ensure-route") return ensureRoute(message.ip, message.host);
-  if (command === "remove-route") return removeRoute(message.ip);
-  if (command === "drop-host") return dropHost(message.host);
-  if (command === "sync-routes") return syncRoutes(message.routes);
+  if (command === "apply") return enqueueMutation(() => applyConfig(message));
+  if (command === "down") {
+    return enqueueMutation(async () => {
+      await downTunnel(true);
+      lastError = "";
+      return { up: false };
+    });
+  }
+  if (command === "ensure-route") {
+    return enqueueMutation(() => ensureRoute(message.ip, message.host));
+  }
+  if (command === "remove-route") {
+    return enqueueMutation(() => removeRoute(message.ip));
+  }
+  if (command === "drop-host") {
+    return enqueueMutation(() => dropHost(message.host));
+  }
+  if (command === "sync-routes") {
+    return enqueueMutation(() => syncRoutes(message.routes));
+  }
   throw new Error("Unknown AmneziaWG helper command");
 }
 
+const nodejsGid = resolveNodejsGid();
 fs.mkdirSync("/run/awg", { recursive: true, mode: 0o750 });
-try {
-  fs.unlinkSync(SOCKET_PATH);
-} catch {
-  // first start
+if (nodejsGid !== null && typeof process.getuid === "function" && process.getuid() === 0) {
+  try {
+    fs.chownSync("/run/awg", 0, nodejsGid);
+  } catch {
+    // entrypoint also sets ownership
+  }
+}
+
+const TMP_SOCKET_PATH = `${SOCKET_PATH}.tmp.${process.pid}`;
+for (const stale of [TMP_SOCKET_PATH, SOCKET_PATH]) {
+  try {
+    fs.unlinkSync(stale);
+  } catch {
+    // first start
+  }
 }
 
 const server = net.createServer((socket) => {
+  const decoder = new StringDecoder("utf8");
   let buffer = "";
+  let receivedBytes = 0;
+  let handled = false;
+
+  socket.on("error", () => {});
+  socket.setTimeout(IPC_SOCKET_TIMEOUT_MS, () => {
+    socket.destroy();
+  });
+
+  const reply = (payload) => {
+    if (!socket.destroyed && socket.writable) {
+      socket.end(`${JSON.stringify(payload)}\n`);
+    }
+  };
+
   socket.on("data", (chunk) => {
-    buffer += chunk.toString("utf8");
-    const newline = buffer.indexOf("\n");
-    if (newline === -1) {
-      if (buffer.length > 1_000_000) socket.destroy();
+    if (handled) {
       return;
     }
+    receivedBytes += chunk.length;
+    if (receivedBytes > MAX_IPC_BYTES) {
+      handled = true;
+      socket.destroy();
+      return;
+    }
+    buffer += decoder.write(chunk);
+    const newline = buffer.indexOf("\n");
+    if (newline === -1) {
+      return;
+    }
+    handled = true;
     const line = buffer.slice(0, newline);
     buffer = "";
     Promise.resolve()
       .then(() => handle(JSON.parse(line)))
       .then((result) => {
-        socket.end(`${JSON.stringify({ ok: true, result })}\n`);
+        reply({ ok: true, result });
       })
       .catch((error) => {
-        socket.end(`${JSON.stringify({ ok: false, error: redact(error instanceof Error ? error.message : String(error)) })}\n`);
+        reply({
+          ok: false,
+          error: redact(error instanceof Error ? error.message : String(error)),
+        });
       });
   });
 });
 
-server.listen(SOCKET_PATH, () => {
+server.on("error", (error) => {
+  console.error(redact(error instanceof Error ? error.message : String(error)));
+  process.exit(1);
+});
+
+server.listen(TMP_SOCKET_PATH, () => {
   try {
-    fs.chmodSync(SOCKET_PATH, 0o660);
-    spawn("chgrp", ["nodejs", SOCKET_PATH], { env });
-    spawn("chgrp", ["nodejs", "/run/awg"], { env });
-  } catch {
-    // entrypoint also sets the group
+    fs.chmodSync(TMP_SOCKET_PATH, 0o660);
+    if (nodejsGid !== null && typeof process.getuid === "function" && process.getuid() === 0) {
+      fs.chownSync(TMP_SOCKET_PATH, 0, nodejsGid);
+    }
+    fs.renameSync(TMP_SOCKET_PATH, SOCKET_PATH);
+  } catch (error) {
+    console.error(redact(error instanceof Error ? error.message : String(error)));
+    try {
+      fs.unlinkSync(TMP_SOCKET_PATH);
+    } catch {
+      // ignore
+    }
+    process.exit(1);
   }
 });
+
+let shuttingDown = false;
+function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  server.close();
+  enqueueMutation(() => downTunnel(true))
+    .catch(() => {})
+    .finally(() => {
+      try {
+        fs.unlinkSync(SOCKET_PATH);
+      } catch {
+        // ignore
+      }
+      process.exit(0);
+    });
+}
+
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

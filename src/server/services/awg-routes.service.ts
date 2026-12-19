@@ -9,6 +9,7 @@ import {
   type AwgRouteRecord,
   type AwgRouteSnapshot,
 } from "@/lib/awg/route-plan";
+import { abortAwgScanLeasesForHost, abortAwgScanLeasesForIp } from "@/lib/awg/scan-leases";
 import { db } from "@/lib/db";
 import { isServerQueueBusy } from "@/lib/queue/queue-registry";
 import { awgHelperRequest } from "@/server/services/awg-helper-client";
@@ -130,21 +131,24 @@ export async function removeServerFromAwg(
   await assertGroupIdle(ids);
 
   const outcome = await awgGate.exclusive(async () => {
-    await assertGroupIdle(ids);
     const fresh = await db.server.findMany({
-      where: { id: { in: ids }, useAwg: true },
+      where: { host: { equals: server.host, mode: "insensitive" }, useAwg: true },
       select: { id: true, host: true },
     });
-    if (fresh.length === 0) return { changed: false, routeKept: false };
+    if (fresh.length === 0) return { changed: false, routeKept: false, serverIds: [] as string[] };
+
+    const freshIds = fresh.map((row) => row.id);
+    await assertGroupIdle(freshIds);
 
     const host = fresh[0]?.host ?? server.host;
     const config = await db.amneziaWgConfig.findUnique({ where: { id: CONFIG_ID } });
     if (!config?.enabled) {
+      abortAwgScanLeasesForHost(host, "Port scan aborted because AmneziaWG route was removed");
       await db.server.updateMany({
-        where: { id: { in: fresh.map((row) => row.id) } },
+        where: { id: { in: freshIds } },
         data: { useAwg: false },
       });
-      return { changed: true, routeKept: false };
+      return { changed: true, routeKept: false, serverIds: freshIds };
     }
 
     if (!(await ensureAwgLeaderLock())) throw new Error(OTHER_INSTANCE);
@@ -177,16 +181,21 @@ export async function removeServerFromAwg(
     });
     if (decision.kind === "abort") throw new Error(UNKNOWN_ROUTE);
 
+    abortAwgScanLeasesForHost(host, "Port scan aborted because AmneziaWG route was removed");
     if (decision.deleteIp) {
+      abortAwgScanLeasesForIp(
+        decision.deleteIp,
+        "Port scan aborted because AmneziaWG route was removed",
+      );
       await awgHelperRequest({ cmd: "remove-route", ip: decision.deleteIp });
     } else if (recorded) {
       await awgHelperRequest({ cmd: "drop-host", host });
     }
     await db.server.updateMany({
-      where: { id: { in: fresh.map((row) => row.id) } },
+      where: { id: { in: freshIds } },
       data: { useAwg: false },
     });
-    return { changed: true, routeKept: decision.routeKept };
+    return { changed: true, routeKept: decision.routeKept, serverIds: freshIds };
   });
 
   if (outcome.changed) {
@@ -195,13 +204,13 @@ export async function removeServerFromAwg(
       action: "SERVER_UPDATED",
       entityType: "server",
       entityId: serverId,
-      metadata: { useAwg: false, source: "awg-routes", serverIds: ids },
+      metadata: { useAwg: false, source: "awg-routes", serverIds: outcome.serverIds },
     });
   }
   return { routeKept: outcome.routeKept };
 }
 
-export async function removeOrphanAwgRoute(ip: string): Promise<void> {
+export async function removeOrphanAwgRoute(ip: string, userId: string): Promise<void> {
   const canonical = canonicalIpv4(ip);
   if (!canonical) throw new Error(NOT_A_ROUTE);
 
@@ -225,7 +234,19 @@ export async function removeOrphanAwgRoute(ip: string): Promise<void> {
     });
     if (!decision.ok && decision.reason === "claimed") throw new Error(ROUTE_CLAIMED);
     if (!decision.ok) throw new Error(NOT_A_ROUTE);
+    abortAwgScanLeasesForIp(
+      decision.ip,
+      "Port scan aborted because orphan AmneziaWG route was removed",
+    );
     await awgHelperRequest({ cmd: "remove-route", ip: decision.ip });
+  });
+
+  await createAuditEvent({
+    userId,
+    action: "AWG_CONFIG_APPLIED",
+    entityType: "amneziawg",
+    entityId: CONFIG_ID,
+    metadata: { orphanRouteRemoved: canonical, source: "awg-routes" },
   });
 }
 

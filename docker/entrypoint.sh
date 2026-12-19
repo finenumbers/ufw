@@ -20,7 +20,33 @@ if [ -x /usr/local/bin/amneziawg-go ]; then
   mkdir -p /run/awg /var/run/amneziawg
   chown root:nodejs /run/awg
   chmod 0750 /run/awg
-  node /usr/local/lib/awg-helper.mjs &
+
+  AWG_SOCKET_GID="$(id -g nodejs)"
+  AWG_DB_IPS="$(node -e '
+    const dns = require("node:dns").promises;
+    (async () => {
+      try {
+        const raw = process.env.DATABASE_URL || "";
+        if (!raw) return;
+        const host = new URL(raw).hostname.replace(/^\[|\]$/g, "");
+        if (!host) return;
+        const list = await dns.lookup(host, { family: 4, all: true });
+        process.stdout.write([...new Set(list.map((r) => r.address))].join(","));
+      } catch {}
+    })();
+  ')"
+
+  (
+    while true; do
+      env -i \
+        PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+        AWG_SOCKET_GID="$AWG_SOCKET_GID" \
+        AWG_DB_IPS="$AWG_DB_IPS" \
+        node /usr/local/lib/awg-helper.mjs || true
+      sleep 1
+    done
+  ) &
+
   i=0
   while [ ! -S /run/awg/helper.sock ] && [ "$i" -lt 50 ]; do
     i=$((i + 1))

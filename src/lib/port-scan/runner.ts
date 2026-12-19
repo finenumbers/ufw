@@ -5,13 +5,25 @@ export type CommandResult = {
   stderr: string;
   exitCode: number;
   timedOut: boolean;
+  aborted: boolean;
 };
 
 export async function runCommand(
   command: string,
   args: string[],
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<CommandResult> {
+  if (signal?.aborted) {
+    return {
+      stdout: "",
+      stderr: typeof signal.reason === "string" ? signal.reason : "Command aborted",
+      exitCode: 1,
+      timedOut: false,
+      aborted: true,
+    };
+  }
+
   return new Promise((resolve) => {
     const child = spawn(/*turbopackIgnore: true*/ command, args, {
       stdio: ["ignore", "pipe", "pipe"],
@@ -20,10 +32,39 @@ export async function runCommand(
     let stdout = "";
     let stderr = "";
     let timedOut = false;
+    let aborted = false;
+    let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+
+    const finish = (result: CommandResult) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+
+    const onAbort = () => {
+      aborted = true;
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // already dead
+      }
+    };
+
+    signal?.addEventListener("abort", onAbort, { once: true });
 
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // already dead
+      }
     }, timeoutMs);
 
     child.stdout?.on("data", (chunk: Buffer) => {
@@ -41,22 +82,22 @@ export async function runCommand(
     });
 
     child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({
+      finish({
         stdout,
         stderr,
         exitCode: code ?? 1,
         timedOut,
+        aborted,
       });
     });
 
     child.on("error", (error) => {
-      clearTimeout(timer);
-      resolve({
+      finish({
         stdout,
         stderr: `${stderr}\n${error.message}`.trim(),
         exitCode: 1,
         timedOut,
+        aborted,
       });
     });
   });

@@ -65,7 +65,7 @@ export async function removeAwgOrphanAction(
   const auth = await authorized();
   if (!auth.ok) return { success: false, error: auth.error };
   try {
-    await removeOrphanAwgRoute(ip);
+    await removeOrphanAwgRoute(ip, auth.userId);
     return { success: true };
   } catch (error) {
     return {

@@ -43,26 +43,40 @@ export async function ensureAwgLeaderLock(): Promise<boolean> {
 
 async function acquire(): Promise<boolean> {
   const current = state();
-  const next = new Client({ connectionString: process.env.DATABASE_URL });
-  await next.connect();
-  const result = await next.query<{ locked: boolean }>(
-    "SELECT pg_try_advisory_lock(hashtext($1)) AS locked",
-    [LOCK_KEY],
-  );
-  const locked = Boolean(result.rows[0]?.locked);
-  if (!locked) {
-    await next.end().catch(() => undefined);
-    return false;
-  }
+  const next = new Client({
+    connectionString: process.env.DATABASE_URL,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
+  });
 
-  current.holdsLock = true;
-  current.client = next;
-  next.on("error", () => {
+  const releaseIfCurrent = () => {
     const latest = state();
     if (latest.client === next) {
       latest.holdsLock = false;
       latest.client = null;
     }
-  });
-  return true;
+  };
+
+  next.on("error", releaseIfCurrent);
+  next.on("end", releaseIfCurrent);
+
+  try {
+    await next.connect();
+    const result = await next.query<{ locked: boolean }>(
+      "SELECT pg_try_advisory_lock(hashtext($1)) AS locked",
+      [LOCK_KEY],
+    );
+    const locked = Boolean(result.rows[0]?.locked);
+    if (!locked) {
+      await next.end().catch(() => undefined);
+      return false;
+    }
+
+    current.holdsLock = true;
+    current.client = next;
+    return true;
+  } catch (error) {
+    await next.end().catch(() => undefined);
+    throw error;
+  }
 }

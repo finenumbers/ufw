@@ -27,7 +27,7 @@ export type AwgRouteSnapshot = {
 
 export type HostRemovalDecision =
   | { kind: "abort" }
-  | { kind: "apply"; ip: string; deleteIp: string | null; routeKept: boolean };
+  | { kind: "apply"; ip: string | null; deleteIp: string | null; routeKept: boolean };
 
 type ServerIdentity = {
   id: string;
@@ -134,7 +134,12 @@ export function decideHostRemoval(input: {
   const literal = canonicalIpv4(input.host);
   const resolved = input.resolvedIp ? canonicalIpv4(input.resolvedIp) : null;
   const ip = recorded?.ip ?? literal ?? resolved;
-  if (!ip) return { kind: "abort" };
+  if (!ip) {
+    if (kernel.size === 0) {
+      return { kind: "apply", ip: null, deleteIp: null, routeKept: false };
+    }
+    return { kind: "abort" };
+  }
 
   const installed = kernel.has(ip);
   const routeKept = installed && anotherHostClaims(ip, input.host, records, input.otherHosts);
@@ -151,12 +156,18 @@ export function planReconcile(input: {
   records: readonly AwgRouteRecord[];
   kernelIps: readonly string[];
   resolvedByHost: ReadonlyMap<string, string | null>;
+  rejectedHosts?: ReadonlySet<string>;
+  leasedIps?: ReadonlySet<string>;
 }): { records: AwgRouteRecord[] } {
   const records = normalizeRouteRecords(input.records);
   const kernel = kernelSet(input.kernelIps);
   const resolved = new Map<string, string | null>();
   for (const [host, ip] of input.resolvedByHost) {
     resolved.set(hostKey(host), ip ? canonicalIpv4(ip) : null);
+  }
+  const rejected = new Set<string>();
+  for (const host of input.rejectedHosts ?? []) {
+    rejected.add(hostKey(host));
   }
 
   const seen = new Set<string>();
@@ -166,6 +177,9 @@ export function planReconcile(input: {
     const key = hostKey(host);
     if (!key || seen.has(key)) continue;
     seen.add(key);
+    if (rejected.has(key)) {
+      continue;
+    }
     const wanted = resolved.get(key) ?? null;
     if (wanted) {
       next.push({ ip: wanted, host: host.trim() });
@@ -179,10 +193,21 @@ export function planReconcile(input: {
     unresolved = true;
   }
 
+  const claimed = new Set(next.map((record) => record.ip));
   if (unresolved) {
-    const claimed = new Set(next.map((record) => record.ip));
     for (const ip of kernel) {
-      if (!claimed.has(ip)) next.push({ ip, host: "" });
+      if (!claimed.has(ip)) {
+        next.push({ ip, host: "" });
+        claimed.add(ip);
+      }
+    }
+  }
+
+  for (const leased of input.leasedIps ?? []) {
+    const canonical = canonicalIpv4(leased);
+    if (canonical && kernel.has(canonical) && !claimed.has(canonical)) {
+      next.push({ ip: canonical, host: "" });
+      claimed.add(canonical);
     }
   }
 

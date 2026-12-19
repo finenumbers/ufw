@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { awgGate } from "@/lib/awg/gate";
+import { registerAwgScanLease } from "@/lib/awg/scan-leases";
 import { db } from "@/lib/db";
 import { steerAwgDestinationUnlocked } from "@/server/services/awg-steer";
 import { getPortScanHistoryLimit } from "@/lib/port-scan/config";
@@ -226,7 +227,7 @@ async function runPortScanPipeline(scanId: string, tracker: OperationTracker): P
       throw new Error("Scan target mismatch");
     }
 
-    const probe = async (scanAddress: string) => {
+    const probe = async (scanAddress: string, signal?: AbortSignal) => {
       await db.portScan.update({
         where: { id: scanId },
         data: {
@@ -239,27 +240,41 @@ async function runPortScanPipeline(scanId: string, tracker: OperationTracker): P
       await tracker.startStep("discovery", semanticStep("discovery", "steps.port_scan_discovery"));
       await tracker.setProgress(1, 4, { key: "messages.port_scan_discovery" });
 
-      const discovery = await runNaabuDiscovery(scanAddress);
+      const discovery = await runNaabuDiscovery(scanAddress, signal);
 
       await tracker.completeStep("discovery");
       await tracker.startStep("enrichment", semanticStep("enrichment", "steps.port_scan_enrichment"));
       await tracker.setProgress(2, 4, { key: "messages.port_scan_enrichment" });
 
-      const enrichment = await runNmapEnrichment(scanAddress, discovery.rows);
+      const enrichment = await runNmapEnrichment(scanAddress, discovery.rows, signal);
       return { discovery, enrichment };
     };
 
     const probed = scan.server.useAwg
-      ? await awgGate.shared(async () => {
-          const fresh = await db.server.findUnique({
-            where: { id: scan.serverId },
-            select: { useAwg: true, host: true },
+      ? await (async () => {
+          const { scanAddress, lease } = await awgGate.shared(async () => {
+            const fresh = await db.server.findUnique({
+              where: { id: scan.serverId },
+              select: { useAwg: true, host: true },
+            });
+            if (!fresh?.useAwg) {
+              throw new Error("AmneziaWG route was removed for this node");
+            }
+            const steeredIp = await steerAwgDestinationUnlocked(fresh.host);
+            const handle = registerAwgScanLease({
+              id: scanId,
+              serverId: scan.serverId,
+              host: fresh.host,
+              ip: steeredIp,
+            });
+            return { scanAddress: steeredIp, lease: handle };
           });
-          if (!fresh?.useAwg) {
-            throw new Error("AmneziaWG route was removed for this node");
+          try {
+            return await probe(scanAddress, lease.signal);
+          } finally {
+            lease.release();
           }
-          return probe(await steerAwgDestinationUnlocked(fresh.host));
-        })
+        })()
       : await probe((await resolveScanTarget(scan.server.host)).ip);
     const { discovery, enrichment } = probed;
 
