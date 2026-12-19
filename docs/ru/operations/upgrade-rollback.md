@@ -48,10 +48,11 @@ Verify:
 | **v0.9.27** | No | Статус UFW читается в локали C, а root запускает ufw без sudo, поэтому активный фаервол не показывается как отсутствующий |
 | **v0.9.28** | No | Docker-контейнеры переименованы в `finenumbers-ufw-*` (с DNS-алиасом `ufw-app` в `npm_proxy`), для `naabu` добавлена проверка SHA256, обновлены зависимости с закрытием уязвимостей |
 | **v0.10.0** | No | Обновление до Next.js 16 (Turbopack, `proxy.ts`, ESLint CLI flat config), React 19.3 и Zod 4; `xlsx` заменён на `read-excel-file` / `write-excel-file` (только `.xlsx`, устаревший `.xls` убран) |
+| **v0.10.1** | No | Удалена проверка ограничений ТСПУ через cheburcheck (сервис, API и бейджи) |
 
 When upgrading from pre-v0.9.0, ensure migrate completes — legacy inventory data purged.
 
-Pin image: `GHCR_IMAGE_TAG=v0.10.0` in `.env`.
+Pin image: `GHCR_IMAGE_TAG=v0.10.1` in `.env`.
 
 ## Rollback
 

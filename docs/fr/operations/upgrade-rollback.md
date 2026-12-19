@@ -25,7 +25,7 @@ Vérifier :
 
 Lors de la mise à niveau depuis pré-v0.9.0, s'assurer que migrate se termine — données inventaire legacy purgées.
 
-Épingler l'image : `GHCR_IMAGE_TAG=v0.10.0` dans `.env`.
+Épingler l'image : `GHCR_IMAGE_TAG=v0.10.1` dans `.env`.
 
 v0.9.18 : AmneziaWG facultatif, uniquement pour les nœuds cochés. Recréez le conteneur avec `NET_ADMIN` et `/dev/net/tun`. La route par défaut reste directe.
 
@@ -48,6 +48,8 @@ v0.9.27 : l'état UFW est lu en locale C, et root lance ufw sans sudo. Un pare-f
 v0.9.28 : les conteneurs Docker utilisent le préfixe `finenumbers-ufw-*` (avec alias DNS `ufw-app` sur `npm_proxy`), les téléchargements de `naabu` vérifient le SHA256 et les dépendances ont reçu des correctifs de sécurité.
 
 v0.10.0 : mise à niveau vers Next.js 16 (Turbopack, `proxy.ts`, ESLint CLI flat config), React 19.3 et Zod 4 ; `xlsx` est remplacé par `read-excel-file` / `write-excel-file` (`.xlsx` uniquement, l'ancien `.xls` est retiré).
+
+v0.10.1 : suppression complète de la vérification des restrictions TSPU via cheburcheck (service, point de terminaison API et badges).
 
 ## Retour arrière
 

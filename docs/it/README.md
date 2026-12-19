@@ -1,6 +1,6 @@
 # UFW Remote Manager — Documentazione (Italiano)
 
-Guida completa per amministratori e operatori. Allineata alla **v0.10.0**.
+Guida completa per amministratori e operatori. Allineata alla **v0.10.1**.
 
 ## Per iniziare
 

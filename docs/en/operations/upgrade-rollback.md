@@ -48,10 +48,11 @@ Verify:
 | **v0.9.27** | No | UFW status is read in the C locale, and root runs ufw without sudo, so an active firewall is not reported as missing |
 | **v0.9.28** | No | Docker containers use the `finenumbers-ufw-*` prefix (with a `ufw-app` DNS alias on `npm_proxy`), `naabu` downloads verify SHA256, and runtime dependencies receive security updates |
 | **v0.10.0** | No | Upgraded to Next.js 16 (Turbopack, `proxy.ts`, ESLint CLI flat config), React 19.3, Zod 4, and replaced `xlsx` with `read-excel-file` / `write-excel-file` (`.xlsx` only, legacy `.xls` dropped) |
+| **v0.10.1** | No | Removed cheburcheck TSPU block-check integration, API endpoint, and badges |
 
 When upgrading from pre-v0.9.0, ensure migrate completes — legacy inventory data purged.
 
-Pin image: `GHCR_IMAGE_TAG=v0.10.0` in `.env`.
+Pin image: `GHCR_IMAGE_TAG=v0.10.1` in `.env`.
 
 ## Rollback
 
