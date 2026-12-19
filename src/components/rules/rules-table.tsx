@@ -42,6 +42,12 @@ import { syncIpv6FlagWithAddresses } from "@/lib/ufw/commands";
 import { getRuleTableOptionsAction } from "@/server/actions/rules";
 import { useInfiniteScroll } from "@/lib/hooks/use-infinite-scroll";
 
+const EMPTY_STRINGS: string[] = [];
+
+type RulesTableMeta = {
+  interfaceOptions: string[];
+};
+
 const tableFontClass = "text-[10px] leading-tight";
 
 const tableInputClassName = `${tableFontClass} h-6 min-h-6 px-1.5 py-0`;
@@ -153,7 +159,7 @@ export function RulesTable({
   rows,
   onChange,
   readOnly = false,
-  initialInterfaceOptions = [],
+  initialInterfaceOptions = EMPTY_STRINGS,
   optionsRefreshKey = 0,
   total,
   hasMore = false,
@@ -280,15 +286,20 @@ export function RulesTable({
     };
   }, [serverId, optionsRefreshKey]);
 
-  const interfaceOptions = useMemo(() => {
+  const interfaceOptionsKey = useMemo(() => {
     const options = new Set([...initialInterfaceOptions, ...interfaces]);
     for (const row of rows) {
       if (row.core.interface) {
         options.add(row.core.interface);
       }
     }
-    return [...options].sort((a, b) => a.localeCompare(b));
+    return [...options].sort((a, b) => a.localeCompare(b)).join("\0");
   }, [initialInterfaceOptions, interfaces, rows]);
+
+  const interfaceOptions = useMemo(
+    () => (interfaceOptionsKey ? interfaceOptionsKey.split("\0") : EMPTY_STRINGS),
+    [interfaceOptionsKey],
+  );
 
   const columns = useMemo<ColumnDef<UnifiedRuleRow>[]>(
     () => [
@@ -394,8 +405,10 @@ export function RulesTable({
       {
         id: "interface",
         header: t("colInterface"),
-        cell: ({ row }) =>
-          readOnly ? (
+        cell: ({ row, table }) => {
+          const availableInterfaces =
+            (table.options.meta as RulesTableMeta | undefined)?.interfaceOptions ?? EMPTY_STRINGS;
+          return readOnly ? (
             row.original.core.interface || t("emDash")
           ) : (
             <select
@@ -410,13 +423,14 @@ export function RulesTable({
               }
             >
               <option value="">{t("emDash")}</option>
-              {interfaceOptions.map((value) => (
+              {availableInterfaces.map((value) => (
                 <option key={value} value={value}>
                   {value}
                 </option>
               ))}
             </select>
-          ),
+          );
+        },
       },
       {
         id: "fromAddress",
@@ -609,12 +623,16 @@ export function RulesTable({
           ),
       },
     ],
-    [interfaceOptions, readOnly, serverId, t],
+    [readOnly, serverId, t],
   );
+
+  const tableMeta = useMemo<RulesTableMeta>(() => ({ interfaceOptions }), [interfaceOptions]);
 
   const table = useReactTable({
     data: columnFilteredRows,
     columns,
+    meta: tableMeta,
+    getRowId: (row) => row.clientRowId,
     state: { globalFilter },
     onGlobalFilterChange: setGlobalFilter,
     getCoreRowModel: getCoreRowModel(),
