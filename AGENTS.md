@@ -6,7 +6,7 @@ Stack: Next.js 16 (App Router, standalone output), React 19, TypeScript (`strict
 ## Architecture & Critical Invariants
 
 - **Single-admin, single-replica**: One admin account (created via `/setup`), in-memory rate limits and queues (`p-queue`). Do not assume multi-replica shared state without introducing external storage.
-- **Cache-first server detail**: Never open SSH on initial SSR page load (`src/app/(app)/servers/[serverAddress]/page.tsx`). Live SSH runs only on explicit user actions (Refresh Status, Initial Sync, Install/Enable UFW, Apply confirm).
+- **Cache-first server detail**: Never open SSH on initial SSR page load (`src/app/(app)/servers/[serverId]/page.tsx`). Live SSH runs only on explicit user actions (Refresh Status, Initial Sync, Install/Enable UFW, Apply confirm).
 - **Per-server SSH queue**: Serialize SSH operations AND their post-SSH DB writes (snapshot persist, `RuleRecord` sync, draft origin-state updates) inside the same per-server `p-queue` hold (concurrency `1`).
 - **Port scan stays outside SSH queue**: External Naabu/Nmap scans run locally in the app container and must never block UFW SSH operations; overlap is prevented separately (one `PENDING`/`RUNNING` scan per server).
 - **UFW safety**:

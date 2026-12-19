@@ -25,7 +25,7 @@ Verifique:
 
 Ao atualizar de pré-v0.9.0, garanta que migrate complete — dados de inventário legacy purgados.
 
-Fixe imagem: `GHCR_IMAGE_TAG=v0.10.1` no `.env`.
+Fixe imagem: `GHCR_IMAGE_TAG=v0.11.0` no `.env`.
 
 v0.9.18: AmneziaWG opcional só para nós marcados. Recrie o contêiner com `NET_ADMIN` e `/dev/net/tun`. A rota padrão continua direta.
 
@@ -50,6 +50,8 @@ v0.9.28: os contêineres Docker usam o prefixo `finenumbers-ufw-*` (com alias DN
 v0.10.0: atualização para Next.js 16 (Turbopack, `proxy.ts`, ESLint CLI flat config), React 19.3 e Zod 4; `xlsx` foi substituído por `read-excel-file` / `write-excel-file` (apenas `.xlsx`, formato legado `.xls` removido).
 
 v0.10.1: removida completamente a verificação de restrições TSPU via cheburcheck (serviço, endpoint da API e selos).
+
+v0.11.0: duas migrations forward-only (índice single-admin, índices de consulta, guarda de varredura de portas ativa e flag `isSeeded`); aplicação UFW protegida contra bloqueio SSH (`ufw insert`), validação SSRF estrita de IPv4/IPv6, `POST /api/servers/config/export`, rotas de servidor por `Server.id` (com redirecionamento dos favoritos antigos `/servers/<host>`), helper AmneziaWG endurecido com leases de varredura não bloqueantes, cobertura de varredura mais precisa e tabela de regras mais rápida.
 
 ## Rollback
 

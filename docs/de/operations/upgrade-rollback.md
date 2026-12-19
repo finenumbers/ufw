@@ -25,7 +25,7 @@ Verifizieren:
 
 Beim Upgrade von vor v0.9.0 sicherstellen, dass Migrate abgeschlossen ist — Legacy-Inventar-Daten bereinigt.
 
-Image pinnen: `GHCR_IMAGE_TAG=v0.10.1` in `.env`.
+Image pinnen: `GHCR_IMAGE_TAG=v0.11.0` in `.env`.
 
 v0.9.18: optionales AmneziaWG nur für markierte Knoten. Container mit `NET_ADMIN` und `/dev/net/tun` neu erstellen. Die Standardroute bleibt direkt.
 
@@ -50,6 +50,8 @@ v0.9.28: Docker-Container verwenden das Präfix `finenumbers-ufw-*` (mit `ufw-ap
 v0.10.0: Upgrade auf Next.js 16 (Turbopack, `proxy.ts`, ESLint CLI Flat Config), React 19.3 und Zod 4; `xlsx` wurde durch `read-excel-file` / `write-excel-file` ersetzt (nur `.xlsx`, Legacy-`.xls` entfernt).
 
 v0.10.1: Die cheburcheck-TSPU-Sperrprüfung (Service, API-Endpunkt und Badges) wurde vollständig entfernt.
+
+v0.11.0: zwei Forward-only-Migrationen (Single-Admin-Index, Abfrageindizes, aktiver Portscan-Guard, Draft-Flag `isSeeded`); Lockout-sicheres UFW-Apply (`ufw insert`), strenge IPv4/IPv6-SSRF-Prüfung, `POST /api/servers/config/export`, Server-Routen über `Server.id` (mit Weiterleitung alter `/servers/<host>`-Lesezeichen), gehärteter AmneziaWG-Helper samt nicht-blockierenden Scan-Leases sowie genauere Portscan-Auswertung und schnellere Regeltabelle.
 
 ## Rollback
 

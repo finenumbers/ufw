@@ -1,6 +1,6 @@
 # Architecture
 
-Cette page décrit comment UFW Remote Manager est construit, comment les données circulent et où résident les secrets. Version **v0.10.1**.
+Cette page décrit comment UFW Remote Manager est construit, comment les données circulent et où résident les secrets. Version **v0.11.0**.
 
 ![Topologie de déploiement](../assets/architecture-topology.svg)
 
