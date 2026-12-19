@@ -23,7 +23,10 @@ export function useActiveOperationPoll<T extends { status: string }>({
 }: UseActiveOperationPollOptions<T>): void {
   const pollAttemptRef = useRef(0);
   const pollRef = useRef(poll);
-  pollRef.current = poll;
+
+  useEffect(() => {
+    pollRef.current = poll;
+  }, [poll]);
 
   useEffect(() => {
     if (!active || !targetId) {

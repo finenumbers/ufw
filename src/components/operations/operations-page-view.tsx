@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { OperationsClearHistoryButton } from "@/components/operations/operations-clear-history-button";
 import { OperationsHistory } from "@/components/operations/operations-history";
@@ -29,14 +29,31 @@ export function OperationsPageView({
     auditsTotal: initialAuditsTotal,
   });
 
-  useEffect(() => {
+  const [prevInitial, setPrevInitial] = useState({
+    initialLogs,
+    initialLogsTotal,
+    initialAudits,
+    initialAuditsTotal,
+  });
+  if (
+    prevInitial.initialLogs !== initialLogs ||
+    prevInitial.initialLogsTotal !== initialLogsTotal ||
+    prevInitial.initialAudits !== initialAudits ||
+    prevInitial.initialAuditsTotal !== initialAuditsTotal
+  ) {
+    setPrevInitial({
+      initialLogs,
+      initialLogsTotal,
+      initialAudits,
+      initialAuditsTotal,
+    });
     setSnapshot({
       logs: initialLogs,
       logsTotal: initialLogsTotal,
       audits: initialAudits,
       auditsTotal: initialAuditsTotal,
     });
-  }, [initialLogs, initialLogsTotal, initialAudits, initialAuditsTotal]);
+  }
 
   function handleCleared() {
     setSnapshot({

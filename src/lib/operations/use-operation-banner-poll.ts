@@ -22,8 +22,11 @@ type UseOperationBannerPollOptions = {
 
 export function useOperationBannerPoll({ serverId, onOperation }: UseOperationBannerPollOptions) {
   const onOperationRef = useRef(onOperation);
-  onOperationRef.current = onOperation;
   const previousStatusRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    onOperationRef.current = onOperation;
+  }, [onOperation]);
 
   const load = useCallback(async () => {
     if (!serverId) {

@@ -97,7 +97,10 @@ export function ServerDetailView({
   const rowsRef = useRef(rows);
   const rowsDirtyRef = useRef(false);
   const operationActiveRef = useRef(false);
-  rowsRef.current = rows;
+
+  useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
 
   useEffect(() => {
     function handleOperationStarted() {

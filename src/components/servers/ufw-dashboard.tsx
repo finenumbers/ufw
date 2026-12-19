@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { ApplyPreviewDialog } from "@/components/rules/apply-preview-dialog";
@@ -85,9 +85,11 @@ export function UfwDashboard({
     dbSync?: boolean;
   } | null>(null);
 
-  useEffect(() => {
+  const [prevInitialState, setPrevInitialState] = useState(initialState);
+  if (initialState !== prevInitialState) {
+    setPrevInitialState(initialState);
     setState(initialState);
-  }, [initialState]);
+  }
 
   async function runRefresh() {
     setLoading(true);

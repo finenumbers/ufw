@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
@@ -93,13 +93,23 @@ export function OperationsHistory({
   const [auditsLoading, setAuditsLoading] = useState(false);
   const auditsHasMore = audits.length < initialAuditsTotal;
 
-  useEffect(() => {
+  const [prevLogsProps, setPrevLogsProps] = useState({ initialLogs, initialLogsTotal });
+  if (
+    prevLogsProps.initialLogs !== initialLogs ||
+    prevLogsProps.initialLogsTotal !== initialLogsTotal
+  ) {
+    setPrevLogsProps({ initialLogs, initialLogsTotal });
     setLogs(initialLogs);
-  }, [initialLogs, initialLogsTotal]);
+  }
 
-  useEffect(() => {
+  const [prevAuditsProps, setPrevAuditsProps] = useState({ initialAudits, initialAuditsTotal });
+  if (
+    prevAuditsProps.initialAudits !== initialAudits ||
+    prevAuditsProps.initialAuditsTotal !== initialAuditsTotal
+  ) {
+    setPrevAuditsProps({ initialAudits, initialAuditsTotal });
     setAudits(initialAudits);
-  }, [initialAudits, initialAuditsTotal]);
+  }
 
   const loadMoreLogs = useCallback(async () => {
     if (logsLoading || !logsHasMore) {

@@ -54,19 +54,25 @@ export function PortScanPanel({
     });
   }, [initialScan, onScanUpdated, serverId]);
 
-  useEffect(() => {
-    if (initialScan == null) {
-      return;
+  const [prevInitialScan, setPrevInitialScan] = useState(initialScan);
+  if (initialScan !== prevInitialScan) {
+    setPrevInitialScan(initialScan);
+    if (
+      initialScan != null &&
+      !loading &&
+      scan?.status !== "RUNNING" &&
+      scan?.status !== "PENDING"
+    ) {
+      setScan(initialScan);
     }
-    if (loading || scan?.status === "RUNNING" || scan?.status === "PENDING") {
-      return;
-    }
-    setScan(initialScan);
-  }, [initialScan, loading, scan?.status]);
+  }
 
   const notifyScanUpdate = useCallback(
     (next: PortScanView) => {
       setScan(next);
+      if (next.status !== "RUNNING" && next.status !== "PENDING") {
+        setLoading(false);
+      }
       if (next.status === "SUCCESS") {
         onScanUpdated?.(next);
       }
@@ -133,12 +139,6 @@ export function PortScanPanel({
     lastStartTokenRef.current = startToken;
     void startScan();
   }, [startToken, startScan, serverId]);
-
-  useEffect(() => {
-    if (scan && scan.status !== "RUNNING" && scan.status !== "PENDING") {
-      setLoading(false);
-    }
-  }, [scan]);
 
   return (
     <div className="space-y-4">
