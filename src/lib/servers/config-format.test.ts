@@ -71,7 +71,7 @@ test("parseServersConfigFile rejects empty server entries produced by broken cli
           servers: [{}, {}, {}] as never,
         }),
       ),
-    /servers\.0\.name: Required/,
+    /servers\.0\.name: Invalid input: expected string, received undefined/,
   );
 });
 

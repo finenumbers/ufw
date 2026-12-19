@@ -47,7 +47,7 @@ export async function createIdentityAction(
 
   const parsed = identityCreateSchema.safeParse(input);
   if (!parsed.success) {
-    return { success: false, error: parsed.error.errors[0]?.message ?? "Invalid input" };
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
 
   const result = await createIdentity(parsed.data, auth.userId);
@@ -80,7 +80,7 @@ export async function updateIdentityAction(
 
   const parsed = identityUpdateSchema.safeParse(input);
   if (!parsed.success) {
-    return { success: false, error: parsed.error.errors[0]?.message ?? "Invalid input" };
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
 
   const result = await updateIdentity(id, parsed.data, auth.userId);

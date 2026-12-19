@@ -20,7 +20,7 @@ export function createServerSchema(policy: SshTargetPolicy = DEFAULT_SSH_TARGET_
       const hostError = data.useAwg ? validateAwgHost(data.host) : validateSshHost(data.host, policy);
       if (hostError) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: hostError,
           path: ["host"],
         });
@@ -30,4 +30,5 @@ export function createServerSchema(policy: SshTargetPolicy = DEFAULT_SSH_TARGET_
 
 export const serverSchema = createServerSchema();
 
+export type ServerFormInput = z.input<typeof serverSchema>;
 export type ServerInput = z.infer<typeof serverSchema>;

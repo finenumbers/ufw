@@ -86,7 +86,7 @@ export async function createServerAction(
 
   const parsed = createServerSchema(readSshTargetPolicy()).safeParse(input);
   if (!parsed.success) {
-    return { success: false, error: parsed.error.errors[0]?.message ?? "Invalid input" };
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
 
   const result = await createServer(parsed.data, auth.userId);
@@ -112,7 +112,7 @@ export async function updateServerAction(
 
   const parsed = createServerSchema(readSshTargetPolicy()).safeParse(input);
   if (!parsed.success) {
-    return { success: false, error: parsed.error.errors[0]?.message ?? "Invalid input" };
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
 
   const existing = await getServerById(id);

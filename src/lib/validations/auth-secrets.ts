@@ -5,7 +5,7 @@ export const authMethodSchema = z.enum([
   "PASSWORD",
   "PRIVATE_KEY",
   "PRIVATE_KEY_WITH_PASSPHRASE",
-]) as z.ZodType<AuthMethod>;
+]) satisfies z.ZodType<AuthMethod, AuthMethod>;
 
 export type AuthSecretsInput = {
   authMethod: AuthMethod;
@@ -25,7 +25,7 @@ export function refineAuthSecrets(
 
   if (data.authMethod === "PASSWORD" && !data.password) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: "Password is required",
       path: ["password"],
     });
@@ -36,7 +36,7 @@ export function refineAuthSecrets(
     !data.privateKey
   ) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: "Private key is required",
       path: ["privateKey"],
     });
@@ -44,7 +44,7 @@ export function refineAuthSecrets(
 
   if (data.authMethod === "PRIVATE_KEY_WITH_PASSPHRASE" && !data.passphrase) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: "Passphrase is required",
       path: ["passphrase"],
     });

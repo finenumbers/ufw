@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { createServerSchema, type ServerInput } from "@/lib/validations/server";
+import { createServerSchema, type ServerFormInput, type ServerInput } from "@/lib/validations/server";
 import type { SshTargetPolicy } from "@/lib/validations/ssh-host";
 import type { IdentityListItem } from "@/lib/validations/identity";
 import { getServerPath } from "@/lib/server-path";
@@ -53,7 +53,7 @@ export function ServerForm({
     [sshTargetPolicy],
   );
 
-  const form = useForm<ServerInput>({
+  const form = useForm<ServerFormInput, unknown, ServerInput>({
     resolver: zodResolver(schema),
     defaultValues: {
       name: "",

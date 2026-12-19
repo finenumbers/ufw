@@ -34,7 +34,7 @@ export const serverConfigEntrySchema = z
       : validateSshHost(data.host, readSshTargetPolicy());
     if (hostError) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: hostError,
         path: ["host"],
       });
@@ -44,7 +44,7 @@ export const serverConfigEntrySchema = z
 export const serversConfigFileSchema = z.object({
   format: z.literal("ufw-remote-manager-servers"),
   version: z.literal(2),
-  exportedAt: z.string().datetime().optional(),
+  exportedAt: z.iso.datetime().optional(),
   identities: z.array(identityConfigEntrySchema),
   servers: z.array(serverConfigEntrySchema),
 });

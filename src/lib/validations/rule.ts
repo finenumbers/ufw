@@ -76,7 +76,7 @@ function withComputedFingerprints(value: unknown): unknown {
 export function parseUnifiedRuleRows(value: unknown): UnifiedRuleRow[] {
   const parsed = unifiedRuleRowsSchema.safeParse(withComputedFingerprints(value));
   if (!parsed.success) {
-    const issue = parsed.error.errors[0];
+    const issue = parsed.error.issues[0];
     const path = issue?.path.join(".") || "rows";
     throw new Error(`Invalid rule data at ${path}: ${issue?.message ?? "validation failed"}`);
   }
