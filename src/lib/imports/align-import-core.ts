@@ -6,28 +6,21 @@ import type { ImportRuleRow } from "@/lib/validations/import";
 export function alignImportCoreWithRemote(row: ImportRuleRow): RuleCore {
   const direction = row.direction ?? "IN";
 
-  let fromAddress = row.fromAddress ?? null;
-  let toAddress = row.toAddress ?? null;
-
-  if (direction === "IN") {
-    if (fromAddress && !toAddress) {
-      toAddress = "anywhere";
-    } else if (!fromAddress && toAddress) {
-      fromAddress = "anywhere";
-    } else if (!fromAddress && !toAddress) {
-      fromAddress = "anywhere";
-      toAddress = "anywhere";
-    }
-  }
+  const fromAddress = row.fromAddress?.trim()
+    ? normalizeAddress(row.fromAddress)
+    : normalizeAddress("anywhere");
+  const toAddress = row.toAddress?.trim()
+    ? normalizeAddress(row.toAddress)
+    : normalizeAddress("anywhere");
 
   return {
     action: row.action,
     direction,
     interface: row.interface ?? null,
     protocol: row.protocol ?? null,
-    fromAddress: fromAddress ? normalizeAddress(fromAddress) : normalizeAddress("anywhere"),
+    fromAddress,
     fromPort: row.fromPort ?? null,
-    toAddress: toAddress ? normalizeAddress(toAddress) : null,
+    toAddress,
     toPort: row.toPort ?? null,
     appName: row.appName ?? null,
     logMode: row.logMode ?? "NONE",

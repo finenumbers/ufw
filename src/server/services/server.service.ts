@@ -5,7 +5,11 @@ import { Prisma as PrismaClient } from "@prisma/client";
 import { awgGate } from "@/lib/awg/gate";
 import { db } from "@/lib/db";
 import { sanitizeRemoteOperationError } from "@/lib/errors/sanitize";
-import { clearServerQueue, isServerQueueBusy, waitForServerQueueIdle } from "@/lib/queue/queue-registry";
+import {
+  clearServerQueue,
+  isServerQueueBusy,
+  runForServer,
+} from "@/lib/queue/queue-registry";
 import type { ServerInput } from "@/lib/validations/server";
 import { reconcileAwgRoutes } from "@/server/services/awg.service";
 import { steerAwgDestinationUnlocked } from "@/server/services/awg-steer";
@@ -45,7 +49,7 @@ async function findServerByConnection(
 ): Promise<Server | null> {
   return db.server.findFirst({
     where: {
-      host,
+      host: { equals: host, mode: "insensitive" },
       port,
       identityId,
       ...(excludeId ? { NOT: { id: excludeId } } : {}),
@@ -175,6 +179,9 @@ export async function createServer(
       },
     });
   } catch (error) {
+    if (input.useAwg) {
+      await reconcileAwgRoutes().catch(() => undefined);
+    }
     if (
       error instanceof PrismaClient.PrismaClientKnownRequestError &&
       error.code === "P2002"
@@ -218,92 +225,109 @@ export async function updateServer(
   input: ServerInput,
   userId: string,
 ): Promise<{ success: true; server: Server } | { success: false; error: string }> {
-  const existing = await db.server.findUnique({ where: { id } });
-  if (!existing) {
-    return { success: false, error: "Server not found" };
-  }
+  return runForServer(id, async () => {
+    const existing = await db.server.findUnique({ where: { id } });
+    if (!existing) {
+      return { success: false, error: "Server not found" };
+    }
 
-  const duplicate = await findServerByConnection(
-    input.host,
-    input.port,
-    input.identityId,
-    id,
-  );
-  if (duplicate) {
-    return { success: false, error: SERVER_DUPLICATE_ERROR };
-  }
+    const duplicate = await findServerByConnection(
+      input.host,
+      input.port,
+      input.identityId,
+      id,
+    );
+    if (duplicate) {
+      return { success: false, error: SERVER_DUPLICATE_ERROR };
+    }
 
-  const conflict = await awgHostConflict(input.host, input.useAwg, id);
-  if (conflict) {
-    return { success: false, error: conflict };
-  }
+    const conflict = await awgHostConflict(input.host, input.useAwg, id);
+    if (conflict) {
+      return { success: false, error: conflict };
+    }
 
-  const hostChanged =
-    existing.host !== input.host || existing.port !== input.port;
-  const expectedHostKeyFingerprint = hostChanged
-    ? null
-    : existing.sshHostKeyFingerprint;
+    const hostChanged =
+      existing.host.toLowerCase() !== input.host.toLowerCase() || existing.port !== input.port;
+    const expectedHostKeyFingerprint = hostChanged
+      ? null
+      : existing.sshHostKeyFingerprint;
 
-  const identity = await resolveIdentitySecrets(input.identityId);
+    const identity = await resolveIdentitySecrets(input.identityId);
 
-  const verify = () =>
-    verifyServerSsh({
-      host: input.host,
-      port: input.port,
-      username: identity.username,
-      authMethod: identity.authMethod,
-      password: identity.password,
-      privateKey: identity.privateKey,
-      passphrase: identity.passphrase,
-      expectedHostKeyFingerprint,
-      useAwg: input.useAwg,
+    const verify = () =>
+      verifyServerSsh({
+        host: input.host,
+        port: input.port,
+        username: identity.username,
+        authMethod: identity.authMethod,
+        password: identity.password,
+        privateKey: identity.privateKey,
+        passphrase: identity.passphrase,
+        expectedHostKeyFingerprint,
+        useAwg: input.useAwg,
+      });
+    let sshResult;
+    try {
+      sshResult = input.useAwg ? await awgGate.shared(verify) : await verify();
+    } catch (error) {
+      if (input.useAwg || existing.useAwg) {
+        await reconcileAwgRoutes().catch(() => undefined);
+      }
+      return { success: false, error: sanitizeRemoteOperationError(error, SSH_SAVE_FAILURE) };
+    }
+
+    if (!sshResult.success) {
+      if (input.useAwg || existing.useAwg) {
+        await reconcileAwgRoutes().catch(() => undefined);
+      }
+      return { success: false, error: sshResult.message };
+    }
+
+    let server: Server;
+    try {
+      server = await db.server.update({
+        where: { id },
+        data: {
+          name: input.name,
+          host: input.host,
+          port: input.port,
+          identityId: input.identityId,
+          useAwg: input.useAwg,
+          sshHostKeyFingerprint: hostChanged
+            ? (sshResult.hostKeyFingerprint ?? null)
+            : (sshResult.hostKeyFingerprint ?? existing.sshHostKeyFingerprint),
+          sshHostKeyVerified: hostChanged
+            ? Boolean(sshResult.hostKeyFingerprint)
+            : existing.sshHostKeyVerified || Boolean(sshResult.hostKeyFingerprint),
+        },
+      });
+    } catch (error) {
+      if (input.useAwg || existing.useAwg) {
+        await reconcileAwgRoutes().catch(() => undefined);
+      }
+      if (
+        error instanceof PrismaClient.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        return { success: false, error: SERVER_DUPLICATE_ERROR };
+      }
+      throw error;
+    }
+
+    if (input.useAwg || existing.useAwg) {
+      await reconcileAwgRoutes().catch(() => undefined);
+    }
+
+    await createAuditEvent({
+      userId,
+      action: "SERVER_UPDATED",
+      entityType: "server",
+      entityId: server.id,
+      metadata: { useAwg: server.useAwg },
     });
-  let sshResult;
-  try {
-    sshResult = input.useAwg ? await awgGate.shared(verify) : await verify();
-  } catch (error) {
-    if (input.useAwg || existing.useAwg) {
-      await reconcileAwgRoutes().catch(() => undefined);
-    }
-    return { success: false, error: sanitizeRemoteOperationError(error, SSH_SAVE_FAILURE) };
-  }
 
-  if (!sshResult.success) {
-    if (input.useAwg || existing.useAwg) {
-      await reconcileAwgRoutes().catch(() => undefined);
-    }
-    return { success: false, error: sshResult.message };
-  }
-
-  const server = await db.server.update({
-    where: { id },
-    data: {
-      name: input.name,
-      host: input.host,
-      port: input.port,
-      identityId: input.identityId,
-      useAwg: input.useAwg,
-      sshHostKeyFingerprint:
-        sshResult.hostKeyFingerprint ?? existing.sshHostKeyFingerprint,
-      sshHostKeyVerified: hostChanged
-        ? Boolean(sshResult.hostKeyFingerprint)
-        : existing.sshHostKeyVerified || Boolean(sshResult.hostKeyFingerprint),
-    },
+    return { success: true, server };
   });
-
-  if (input.useAwg || existing.useAwg) {
-    await reconcileAwgRoutes().catch(() => undefined);
-  }
-
-  await createAuditEvent({
-    userId,
-    action: "SERVER_UPDATED",
-    entityType: "server",
-    entityId: server.id,
-    metadata: { useAwg: server.useAwg },
-  });
-
-  return { success: true, server };
 }
 
 export async function upsertServerFromConfig(
@@ -322,13 +346,25 @@ export async function upsertServerFromConfig(
   const serverDb = options?.tx ?? db;
   const existing = await serverDb.server.findFirst({
     where: {
-      host: input.host,
+      host: { equals: input.host, mode: "insensitive" },
       port: input.port,
       identityId: input.identityId,
     },
   });
 
   if (existing) {
+    const incomingFingerprint = input.sshHostKeyFingerprint ?? null;
+    const sameTargetAndKey =
+      existing.host.toLowerCase() === input.host.toLowerCase() &&
+      existing.port === input.port &&
+      (existing.sshHostKeyFingerprint ?? null) === incomingFingerprint;
+    const sshHostKeyVerified =
+      input.sshHostKeyVerified !== undefined
+        ? input.sshHostKeyVerified
+        : sameTargetAndKey
+          ? existing.sshHostKeyVerified
+          : false;
+
     const server = await serverDb.server.update({
       where: { id: existing.id },
       data: {
@@ -336,8 +372,8 @@ export async function upsertServerFromConfig(
         host: input.host,
         port: input.port,
         identityId: input.identityId,
-        sshHostKeyFingerprint: input.sshHostKeyFingerprint ?? null,
-        sshHostKeyVerified: input.sshHostKeyVerified ?? false,
+        sshHostKeyFingerprint: incomingFingerprint,
+        sshHostKeyVerified,
         useAwg: input.useAwg ?? false,
       },
     });
@@ -384,37 +420,57 @@ export async function deleteServer(
   id: string,
   userId: string,
 ): Promise<{ success: true } | { success: false; error: string }> {
-  const server = await db.server.findUnique({ where: { id } });
-  if (!server) {
-    return { success: false, error: "Server not found" };
-  }
-
-  const [runningOperation, activeApply] = await Promise.all([
-    db.operationLog.findFirst({
-      where: { serverId: id, status: { in: ["PENDING", "RUNNING"] } },
-    }),
-    db.applySession.findFirst({
-      where: { serverId: id, status: { in: ["PENDING", "RUNNING"] } },
-    }),
-  ]);
-
-  if (runningOperation || activeApply || isServerQueueBusy(id)) {
+  if (isServerQueueBusy(id)) {
     return {
       success: false,
       error: "Cannot delete server while an operation is running",
     };
   }
 
-  await waitForServerQueueIdle(id);
+  const outcome = await runForServer(id, async () => {
+    const server = await db.server.findUnique({ where: { id } });
+    if (!server) {
+      return { success: false as const, error: "Server not found", deleted: null };
+    }
 
-  await db.operationLog.updateMany({
-    where: { serverId: id, status: { in: ["PENDING", "RUNNING"] } },
-    data: { status: "CANCELLED", message: "messages.operation_cancelled" },
+    const [runningOperation, activeApply, activePortScan] = await Promise.all([
+      db.operationLog.findFirst({
+        where: { serverId: id, status: { in: ["PENDING", "RUNNING"] } },
+        select: { id: true },
+      }),
+      db.applySession.findFirst({
+        where: { serverId: id, status: { in: ["PENDING", "RUNNING"] } },
+        select: { id: true },
+      }),
+      db.portScan.findFirst({
+        where: { serverId: id, status: { in: ["PENDING", "RUNNING"] } },
+        select: { id: true },
+      }),
+    ]);
+
+    if (runningOperation || activeApply || activePortScan) {
+      return {
+        success: false as const,
+        error: "Cannot delete server while an operation is running",
+        deleted: null,
+      };
+    }
+
+    await db.operationLog.updateMany({
+      where: { serverId: id, status: { in: ["PENDING", "RUNNING"] } },
+      data: { status: "CANCELLED", message: "messages.operation_cancelled" },
+    });
+
+    await db.server.delete({ where: { id } });
+    return { success: true as const, deleted: server };
   });
 
-  await db.server.delete({ where: { id } });
+  if (!outcome.success) {
+    return { success: false, error: outcome.error };
+  }
+
   clearServerQueue(id);
-  if (server.useAwg) {
+  if (outcome.deleted.useAwg) {
     await reconcileAwgRoutes().catch(() => undefined);
   }
 
@@ -423,7 +479,7 @@ export async function deleteServer(
     action: "SERVER_DELETED",
     entityType: "server",
     entityId: id,
-    metadata: { name: server.name, host: server.host },
+    metadata: { name: outcome.deleted.name, host: outcome.deleted.host },
   });
 
   return { success: true };

@@ -15,6 +15,7 @@ import {
   checkOperationRateLimit,
   createRateLimitedFailure,
 } from "@/lib/operation-rate-limit";
+import { runForServer } from "@/lib/queue/queue-registry";
 import { assertRateLimit } from "@/lib/rate-limit";
 import { decodeServerAddress, getServerPath } from "@/lib/server-path";
 import type { ActionFailureResult } from "@/types/action-result";
@@ -34,11 +35,14 @@ import {
   updateServer,
 } from "@/server/services/server.service";
 import {
-  detectUfwState,
-  remoteEnableUfw,
-  remoteInstallUfw,
+  detectUfwStateWithoutQueue,
+  remoteEnableUfwWithoutQueue,
+  remoteInstallUfwWithoutQueue,
 } from "@/server/services/ssh.service";
-import { refreshRemoteRules } from "@/server/services/rules-view.service";
+import {
+  refreshRemoteRules,
+  refreshRemoteRulesUnlocked,
+} from "@/server/services/rules-view.service";
 import { createAuditEvent } from "@/server/services/audit.service";
 import {
   semanticStep,
@@ -207,7 +211,7 @@ async function runRemoteRulesSync(
 export async function loadUfwStateAction(
   serverId: string,
 ): Promise<
-  | { success: true; state: Awaited<ReturnType<typeof detectUfwState>> }
+  | { success: true; state: Awaited<ReturnType<typeof detectUfwStateWithoutQueue>> }
   | ActionFailureResult
 > {
   const auth = await requireUserIdForAction();
@@ -229,19 +233,27 @@ export async function loadUfwStateAction(
   });
 
   try {
-    const state = await detectUfwState(serverId, {
-      onStart: async () => {
-        await tracker.markRunning();
-        await tracker.startStep("detect", semanticStep("detect", "steps.detect"));
-      },
-    });
-    await tracker.completeStep("detect");
+    const state = await runForServer(
+      serverId,
+      async () => {
+        const detected = await detectUfwStateWithoutQueue(serverId);
+        await tracker.completeStep("detect");
 
-    if (state.read === "active") {
-      await tracker.addStep(semanticStep("load_ufw", "steps.load_ufw"));
-      await tracker.addStep(semanticStep("draft_sync", "steps.draft_sync"));
-      await refreshRemoteRules(serverId, auth.userId, tracker, state);
-    }
+        if (detected.read === "active") {
+          await tracker.addStep(semanticStep("load_ufw", "steps.load_ufw"));
+          await tracker.addStep(semanticStep("draft_sync", "steps.draft_sync"));
+          await refreshRemoteRulesUnlocked(serverId, auth.userId, tracker, detected);
+        }
+
+        return detected;
+      },
+      {
+        onStart: async () => {
+          await tracker.markRunning();
+          await tracker.startStep("detect", semanticStep("detect", "steps.detect"));
+        },
+      },
+    );
 
     await revalidateServerPaths(serverId);
     await tracker.complete({ key: "messages.refresh_complete" });
@@ -283,74 +295,76 @@ export async function installUfwAction(
   });
 
   try {
-    const installResult = await remoteInstallUfw(serverId, {
-      onStart: async () => {
-        await tracker.markRunning();
-        await tracker.startStep("install", semanticStep("install", "steps.install"));
-      },
-    });
+    const outcome = await runForServer(
+      serverId,
+      async () => {
+        const installResult = await remoteInstallUfwWithoutQueue(serverId);
 
-    await createAuditEvent({
-      userId: auth.userId,
-      action: "UFW_INSTALL",
-      entityType: "server",
-      entityId: serverId,
-      metadata: { success: installResult.success },
-    });
+        await createAuditEvent({
+          userId: auth.userId,
+          action: "UFW_INSTALL",
+          entityType: "server",
+          entityId: serverId,
+          metadata: { success: installResult.success },
+        });
 
-    if (!installResult.success) {
-      await tracker.failStep("install", installResult.message);
-      await tracker.fail(
-        { key: "messages.operation_failed", params: { error: installResult.message } },
-        [installResult.message],
-      );
-      await revalidateServerPaths(serverId);
-      return installResult;
-    }
+        if (!installResult.success) {
+          await tracker.failStep("install", installResult.message);
+          await tracker.fail(
+            { key: "messages.operation_failed", params: { error: installResult.message } },
+            [installResult.message],
+          );
+          return installResult;
+        }
 
-    await tracker.completeStep("install");
-
-    const enableResult = await remoteEnableUfw(serverId, {
-      onStart: async () => {
+        await tracker.completeStep("install");
         await tracker.startStep("enable", semanticStep("enable", "steps.enable"));
+
+        const enableResult = await remoteEnableUfwWithoutQueue(serverId);
+
+        await createAuditEvent({
+          userId: auth.userId,
+          action: "UFW_ENABLE",
+          entityType: "server",
+          entityId: serverId,
+          metadata: { success: enableResult.success },
+        });
+
+        if (!enableResult.success) {
+          await tracker.failStep("enable", enableResult.message);
+          await tracker.fail(
+            { key: "messages.operation_failed", params: { error: enableResult.message } },
+            [enableResult.message],
+          );
+          return enableResult;
+        }
+
+        await tracker.completeStep("enable");
+
+        const state = await detectUfwStateWithoutQueue(serverId);
+        if (state.read !== "active") {
+          const message = "UFW is not active after install and enable";
+          await tracker.fail(
+            { key: "messages.operation_failed", params: { error: message } },
+            [message],
+          );
+          return { success: false, message };
+        }
+
+        await refreshRemoteRulesUnlocked(serverId, auth.userId, tracker, state);
+        await tracker.complete({ key: "messages.install_complete" });
+        return { success: true, message: "UFW installed and enabled successfully" };
       },
-    });
+      {
+        onStart: async () => {
+          await tracker.markRunning();
+          await tracker.startStep("install", semanticStep("install", "steps.install"));
+        },
+      },
+    );
 
-    await createAuditEvent({
-      userId: auth.userId,
-      action: "UFW_ENABLE",
-      entityType: "server",
-      entityId: serverId,
-      metadata: { success: enableResult.success },
-    });
-
-    if (!enableResult.success) {
-      await tracker.failStep("enable", enableResult.message);
-      await tracker.fail(
-        { key: "messages.operation_failed", params: { error: enableResult.message } },
-        [enableResult.message],
-      );
-      await revalidateServerPaths(serverId);
-      return enableResult;
-    }
-
-    await tracker.completeStep("enable");
-
-    const state = await detectUfwState(serverId);
-    if (state.read !== "active") {
-      const message = "UFW is not active after install and enable";
-      await tracker.fail(
-        { key: "messages.operation_failed", params: { error: message } },
-        [message],
-      );
-      await revalidateServerPaths(serverId);
-      return { success: false, message };
-    }
-
-    await refreshRemoteRules(serverId, auth.userId, tracker, state);
-    await tracker.complete({ key: "messages.install_complete" });
     await revalidateServerPaths(serverId);
-    return { success: true, message: "UFW installed and enabled successfully" };
+    return outcome;
   } catch (error) {
     const message = sanitizeRemoteOperationError(error, "Install failed");
     await tracker.fail({ key: "messages.operation_failed", params: { error: message } }, [message]);
@@ -387,48 +401,54 @@ export async function enableUfwAction(
   });
 
   try {
-    const enableResult = await remoteEnableUfw(serverId, {
-      onStart: async () => {
-        await tracker.markRunning();
-        await tracker.startStep("enable", semanticStep("enable", "steps.enable"));
+    const outcome = await runForServer(
+      serverId,
+      async () => {
+        const enableResult = await remoteEnableUfwWithoutQueue(serverId);
+
+        await createAuditEvent({
+          userId: auth.userId,
+          action: "UFW_ENABLE",
+          entityType: "server",
+          entityId: serverId,
+          metadata: { success: enableResult.success },
+        });
+
+        if (!enableResult.success) {
+          await tracker.failStep("enable", enableResult.message);
+          await tracker.fail(
+            { key: "messages.operation_failed", params: { error: enableResult.message } },
+            [enableResult.message],
+          );
+          return enableResult;
+        }
+
+        await tracker.completeStep("enable");
+
+        const state = await detectUfwStateWithoutQueue(serverId);
+        if (state.read !== "active") {
+          const message = "UFW is not active after enable";
+          await tracker.fail(
+            { key: "messages.operation_failed", params: { error: message } },
+            [message],
+          );
+          return { success: false, message };
+        }
+
+        await refreshRemoteRulesUnlocked(serverId, auth.userId, tracker, state);
+        await tracker.complete({ key: "messages.enable_complete" });
+        return { success: true, message: "UFW enabled successfully" };
       },
-    });
+      {
+        onStart: async () => {
+          await tracker.markRunning();
+          await tracker.startStep("enable", semanticStep("enable", "steps.enable"));
+        },
+      },
+    );
 
-    await createAuditEvent({
-      userId: auth.userId,
-      action: "UFW_ENABLE",
-      entityType: "server",
-      entityId: serverId,
-      metadata: { success: enableResult.success },
-    });
-
-    if (!enableResult.success) {
-      await tracker.failStep("enable", enableResult.message);
-      await tracker.fail(
-        { key: "messages.operation_failed", params: { error: enableResult.message } },
-        [enableResult.message],
-      );
-      await revalidateServerPaths(serverId);
-      return enableResult;
-    }
-
-    await tracker.completeStep("enable");
-
-    const state = await detectUfwState(serverId);
-    if (state.read !== "active") {
-      const message = "UFW is not active after enable";
-      await tracker.fail(
-        { key: "messages.operation_failed", params: { error: message } },
-        [message],
-      );
-      await revalidateServerPaths(serverId);
-      return { success: false, message };
-    }
-
-    await refreshRemoteRules(serverId, auth.userId, tracker, state);
-    await tracker.complete({ key: "messages.enable_complete" });
     await revalidateServerPaths(serverId);
-    return { success: true, message: "UFW enabled successfully" };
+    return outcome;
   } catch (error) {
     const message = sanitizeRemoteOperationError(error, "Enable failed");
     await tracker.fail({ key: "messages.operation_failed", params: { error: message } }, [message]);
@@ -532,15 +552,12 @@ export async function importServersConfigAction(
 
   try {
     const content = await readConfigFile(formData);
-    const deletedHosts = (await diffServersConfigImport(content)).toDelete.map(
-      (entry) => entry.host,
-    );
     const { diff } = await applyServersConfigImport(content, auth.userId);
 
     revalidatePath("/servers");
-    for (const host of deletedHosts) {
-      revalidatePath(getServerPath(host));
-      revalidatePath(getServerPath(host, "/edit"));
+    for (const entry of diff.toDelete) {
+      revalidatePath(getServerPath(entry.host));
+      revalidatePath(getServerPath(entry.host, "/edit"));
     }
 
     return { success: true, diff };

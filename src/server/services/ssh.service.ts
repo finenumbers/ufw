@@ -31,6 +31,45 @@ async function steeredSshTarget(serverId: string): Promise<{
   };
 }
 
+async function runSshWithoutQueue<T>(
+  serverId: string,
+  fn: (
+    client: import("@/lib/ssh/client").SshClient,
+    config: Awaited<ReturnType<typeof getServerSshConfig>>,
+  ) => Promise<T>,
+): Promise<T> {
+  const config = await getServerSshConfig(serverId);
+  const connect = async () => {
+    const steered = config.useAwg ? await steeredSshTarget(serverId) : null;
+    const active = steered?.config ?? config;
+    const connectHost = steered?.host ?? config.host;
+    const { result, hostKeyFingerprint } = await withSshConnection(
+      {
+        host: connectHost,
+        port: active.port,
+        username: active.username,
+        password: active.privateKey ? undefined : active.password,
+        privateKey: active.privateKey,
+        passphrase: active.passphrase,
+        expectedHostKeyFingerprint: active.expectedHostKeyFingerprint,
+        pinnedHost: active.useAwg,
+      },
+      (client) => fn(client, active),
+    );
+
+    await persistDiscoveredHostKey(
+      serverId,
+      hostKeyFingerprint,
+      active.expectedHostKeyFingerprint,
+      active.sshHostKeyVerified,
+    );
+
+    return result;
+  };
+
+  return config.useAwg ? awgGate.shared(connect) : connect();
+}
+
 export async function runSshForServer<T>(
   serverId: string,
   fn: (
@@ -39,42 +78,7 @@ export async function runSshForServer<T>(
   ) => Promise<T>,
   options?: RunForServerOptions,
 ): Promise<T> {
-  return runForServer(
-    serverId,
-    async () => {
-      const config = await getServerSshConfig(serverId);
-      const connect = async () => {
-        const steered = config.useAwg ? await steeredSshTarget(serverId) : null;
-        const active = steered?.config ?? config;
-        const connectHost = steered?.host ?? config.host;
-        const { result, hostKeyFingerprint } = await withSshConnection(
-          {
-            host: connectHost,
-            port: active.port,
-            username: active.username,
-            password: active.privateKey ? undefined : active.password,
-            privateKey: active.privateKey,
-            passphrase: active.passphrase,
-            expectedHostKeyFingerprint: active.expectedHostKeyFingerprint,
-            pinnedHost: active.useAwg,
-          },
-          (client) => fn(client, active),
-        );
-
-        await persistDiscoveredHostKey(
-          serverId,
-          hostKeyFingerprint,
-          active.expectedHostKeyFingerprint,
-          active.sshHostKeyVerified,
-        );
-
-        return result;
-      };
-
-      return config.useAwg ? awgGate.shared(connect) : connect();
-    },
-    options,
-  );
+  return runForServer(serverId, () => runSshWithoutQueue(serverId, fn), options);
 }
 
 async function loadDetectionFromClient(
@@ -106,34 +110,9 @@ async function persistDiscoveredHostKey(
 }
 
 export async function detectUfwStateWithoutQueue(serverId: string): Promise<UfwDetectionResult> {
-  const config = await getServerSshConfig(serverId);
-  const connect = async () => {
-    const steered = config.useAwg ? await steeredSshTarget(serverId) : null;
-    const active = steered?.config ?? config;
-    const connectHost = steered?.host ?? config.host;
-    const { result, hostKeyFingerprint } = await withSshConnection(
-      {
-        host: connectHost,
-        port: active.port,
-        username: active.username,
-        password: active.privateKey ? undefined : active.password,
-        privateKey: active.privateKey,
-        passphrase: active.passphrase,
-        expectedHostKeyFingerprint: active.expectedHostKeyFingerprint,
-        pinnedHost: active.useAwg,
-      },
-      (client) => loadDetectionFromClient(client, active.password),
-    );
-    await persistDiscoveredHostKey(
-      serverId,
-      hostKeyFingerprint,
-      active.expectedHostKeyFingerprint,
-      active.sshHostKeyVerified,
-    );
-    return result;
-  };
-
-  return config.useAwg ? awgGate.shared(connect) : connect();
+  return runSshWithoutQueue(serverId, (client, config) =>
+    loadDetectionFromClient(client, config.password),
+  );
 }
 
 export async function detectUfwState(
@@ -147,24 +126,14 @@ export async function detectUfwState(
   );
 }
 
-export async function remoteInstallUfw(
-  serverId: string,
-  options?: RunForServerOptions,
-) {
-  return runSshForServer(
-    serverId,
-    async (client, config) => installUfw(client, config.password),
-    options,
+export async function remoteInstallUfwWithoutQueue(serverId: string) {
+  return runSshWithoutQueue(serverId, async (client, config) =>
+    installUfw(client, config.password),
   );
 }
 
-export async function remoteEnableUfw(
-  serverId: string,
-  options?: RunForServerOptions,
-) {
-  return runSshForServer(
-    serverId,
-    async (client, config) => enableUfw(client, config.password, config.port),
-    options,
+export async function remoteEnableUfwWithoutQueue(serverId: string) {
+  return runSshWithoutQueue(serverId, async (client, config) =>
+    enableUfw(client, config.password, config.port),
   );
 }

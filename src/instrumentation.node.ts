@@ -61,7 +61,7 @@ export async function registerNode(): Promise<void> {
     const { prepareServersForMaintenanceOperation } = await import(
       "@/server/services/apply-maintenance"
     );
-    const swept = await prepareServersForMaintenanceOperation();
+    const swept = await prepareServersForMaintenanceOperation({ startup: true });
     const total =
       swept.applyRunning +
       swept.applyPending +

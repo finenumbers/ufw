@@ -15,5 +15,7 @@ export async function downloadRulesExport(rows: UnifiedRuleRow[], filename?: str
   anchor.href = url;
   anchor.download = filename ?? buildRulesExportFilename();
   anchor.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
 }

@@ -61,6 +61,7 @@ export async function runNmapEnrichment(
   }
 
   const args = [
+    ...(target.includes(":") ? ["-6"] : []),
     "-Pn",
     "-sT",
     "-sV",

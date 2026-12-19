@@ -1,13 +1,15 @@
 import { cache } from "react";
+import type { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
+import { runForServer } from "@/lib/queue/queue-registry";
 import { computeFingerprint } from "@/lib/ufw/fingerprint";
 import { readUfwStatusLine } from "@/lib/ufw/parser";
 import { snapshotBlockedReason } from "@/lib/ufw/read-state";
 import type { RuleCore } from "@/types/rule";
 import type { ParsedRemoteRule, UfwDetectionResult, UfwReadState } from "@/types/ufw";
 import { createAuditEvent } from "@/server/services/audit.service";
-import { detectUfwState, detectUfwStateWithoutQueue } from "@/server/services/ssh.service";
+import { detectUfwStateWithoutQueue } from "@/server/services/ssh.service";
 
 function mapCoreFields(core: RuleCore) {
   return {
@@ -121,10 +123,11 @@ export async function captureSnapshot(
   options?: CaptureSnapshotOptions,
 ): Promise<{ snapshotId: string; rulesCount: number }> {
   const { skipQueue, ...queueOptions } = options ?? {};
-  const detection = skipQueue
-    ? await detectUfwStateWithoutQueue(serverId)
-    : await detectUfwState(serverId, queueOptions);
-  return persistSnapshotFromDetection(serverId, userId, detection);
+  const work = async () => {
+    const detection = await detectUfwStateWithoutQueue(serverId);
+    return persistSnapshotFromDetection(serverId, userId, detection);
+  };
+  return skipQueue ? work() : runForServer(serverId, work, queueOptions);
 }
 
 const snapshotInclude = {
@@ -204,19 +207,60 @@ export async function syncRuleRecordsFromDraft(
     core: RuleCore;
     ui: { group?: string | null; name?: string | null; notes?: string | null };
   }>,
+  tx?: Prisma.TransactionClient,
 ) {
-  await db.$transaction([
-    db.ruleRecord.deleteMany({ where: { serverId } }),
-    db.ruleRecord.createMany({
-      data: rows.map((row) => ({
-        serverId,
-        fingerprint: row.fingerprint || computeFingerprint(row.core),
-        sortOrder: row.sortOrder,
-        ...mapCoreFields(row.core),
-        group: row.ui.group ?? null,
-        name: row.ui.name ?? null,
-        notes: row.ui.notes ?? null,
-      })),
-    }),
-  ]);
+  const seenFingerprints = new Set<string>();
+  const uniqueRows: Array<{
+    serverId: string;
+    fingerprint: string;
+    sortOrder: number;
+    action: RuleCore["action"];
+    direction: RuleCore["direction"] | null;
+    interface: string | null;
+    protocol: RuleCore["protocol"] | null;
+    fromAddress: string | null;
+    fromPort: string | null;
+    toAddress: string | null;
+    toPort: string | null;
+    appName: string | null;
+    logMode: RuleCore["logMode"];
+    ruleComment: string | null;
+    ipv6: boolean;
+    group: string | null;
+    name: string | null;
+    notes: string | null;
+  }> = [];
+
+  for (const row of rows) {
+    const fingerprint = row.fingerprint || computeFingerprint(row.core);
+    if (seenFingerprints.has(fingerprint)) {
+      continue;
+    }
+    seenFingerprints.add(fingerprint);
+    uniqueRows.push({
+      serverId,
+      fingerprint,
+      sortOrder: row.sortOrder,
+      ...mapCoreFields(row.core),
+      group: row.ui.group ?? null,
+      name: row.ui.name ?? null,
+      notes: row.ui.notes ?? null,
+    });
+  }
+
+  const runSync = async (client: Prisma.TransactionClient) => {
+    await client.ruleRecord.deleteMany({ where: { serverId } });
+    if (uniqueRows.length > 0) {
+      await client.ruleRecord.createMany({ data: uniqueRows });
+    }
+  };
+
+  if (tx) {
+    await runSync(tx);
+    return;
+  }
+
+  await db.$transaction(async (client) => {
+    await runSync(client);
+  });
 }

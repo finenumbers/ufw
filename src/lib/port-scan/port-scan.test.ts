@@ -115,3 +115,95 @@ test("mergeDiscoveryAndEnrichment combines naabu and nmap rows", () => {
   assert.equal(merged[0]?.ufwCoverage, "ALLOWED");
   assert.equal(summarizeFindings(merged).openCount, 1);
 });
+
+test("parseNmapXmlOutput ignores <ports> wrapper, distinguishes hostname from name, and unescapes XML entities", () => {
+  const xml = `<?xml version="1.0"?>
+<nmaprun>
+  <host>
+    <ports>
+      <extraports state="closed" count="65534" />
+      <port protocol="tcp" portid="8443">
+        <state state="open" />
+        <service hostname="edge.example.com" name="http-alt" product="Apache &amp; Proxy" version="2.4" extrainfo="&quot;TLS&quot; &lt;v1.3&gt;" />
+        <cpe>cpe:/a:apache:http_server:2.4</cpe>
+      </port>
+    </ports>
+  </host>
+</nmaprun>`;
+
+  const rows = parseNmapXmlOutput(xml);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.port, 8443);
+  assert.equal(rows[0]?.serviceName, "http-alt");
+  assert.equal(rows[0]?.product, "Apache & Proxy");
+  assert.equal(rows[0]?.banner, '"TLS" <v1.3>');
+});
+
+test("computeUfwCoverage handles comma+range ports, appName, interface, IP family, and first-match-wins", () => {
+  const rules = [
+    {
+      action: "ALLOW" as const,
+      direction: "IN" as const,
+      protocol: null,
+      fromAddress: "any",
+      toPort: null,
+      fromPort: null,
+      appName: "OpenSSH",
+      ipv6: false,
+      sortOrder: 0,
+    },
+    {
+      action: "ALLOW" as const,
+      direction: "IN" as const,
+      interface: "docker0",
+      protocol: "TCP" as const,
+      fromAddress: "any",
+      toPort: "5432",
+      fromPort: null,
+      ipv6: false,
+      sortOrder: 1,
+    },
+    {
+      action: "DENY" as const,
+      direction: "IN" as const,
+      protocol: "TCP" as const,
+      fromAddress: "any",
+      toPort: "80,8000:8080",
+      fromPort: null,
+      ipv6: false,
+      sortOrder: 2,
+    },
+    {
+      action: "ALLOW" as const,
+      direction: "IN" as const,
+      protocol: "TCP" as const,
+      fromAddress: "any",
+      toPort: "80",
+      fromPort: null,
+      ipv6: false,
+      sortOrder: 3,
+    },
+    {
+      action: "ALLOW" as const,
+      direction: "IN" as const,
+      protocol: "TCP" as const,
+      fromAddress: "any",
+      toPort: "9000",
+      fromPort: null,
+      ipv6: true,
+      sortOrder: 4,
+    },
+  ];
+
+  // OpenSSH app profile without explicit toPort must NOT match arbitrary ports like 3306
+  assert.equal(computeUfwCoverage(3306, "tcp", rules, { ufwActive: true }), "NOT_IN_UFW");
+  // Interface-scoped rule (docker0) must NOT be treated as globally allowed
+  assert.equal(computeUfwCoverage(5432, "tcp", rules, { ufwActive: true }), "NOT_IN_UFW");
+  // DENY 80,8000:8080 appears before ALLOW 80 (first-match-wins) and does not match 443
+  assert.equal(computeUfwCoverage(80, "tcp", rules, { ufwActive: true }), "DENIED");
+  assert.equal(computeUfwCoverage(8050, "tcp", rules, { ufwActive: true }), "DENIED");
+  assert.equal(computeUfwCoverage(443, "tcp", rules, { ufwActive: true }), "NOT_IN_UFW");
+  // IPv6-only rule does not cover IPv4 scan, but covers IPv6 scan
+  assert.equal(computeUfwCoverage(9000, "tcp", rules, { ufwActive: true, targetIpv6: false }), "NOT_IN_UFW");
+  assert.equal(computeUfwCoverage(9000, "tcp", rules, { ufwActive: true, targetIpv6: true }), "ALLOWED");
+});

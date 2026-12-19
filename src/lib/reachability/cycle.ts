@@ -35,7 +35,9 @@ export function applyAddressResults(input: {
   servers: ServerReachability[];
   probeUnavailable: boolean;
 } {
-  const probeUnavailable = [...input.outcomes.values()].some((outcome) => outcome.kind === "unavailable");
+  const probeUnavailable = [...input.outcomes.values()].some(
+    (outcome) => outcome.kind === "unavailable" && outcome.scope !== "host",
+  );
   if (probeUnavailable) {
     return {
       probeUnavailable: true,

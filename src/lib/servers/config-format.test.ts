@@ -185,3 +185,26 @@ test("buildServersConfigFilename uses ISO date", () => {
     "ufw-servers-2026-06-23.json",
   );
 });
+
+test("parseNormalizedServersConfigFile trims whitespace around host and name fields", () => {
+  const normalized = parseNormalizedServersConfigFile(
+    serializeServersConfigFile({
+      format: "ufw-remote-manager-servers",
+      version: 2,
+      identities: [{ ...baseIdentity, name: "  Prod root  ", username: " root " }],
+      servers: [
+        {
+          ...baseEntryV2,
+          name: "  Prod  ",
+          host: "  203.0.113.10  ",
+          identityName: "  Prod root  ",
+        },
+      ],
+    }),
+  );
+
+  assert.equal(normalized.identities[0]?.name, "Prod root");
+  assert.equal(normalized.identities[0]?.username, "root");
+  assert.equal(normalized.servers[0]?.name, "Prod");
+  assert.equal(normalized.servers[0]?.host, "203.0.113.10");
+});

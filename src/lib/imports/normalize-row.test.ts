@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { alignImportCoreWithRemote } from "@/lib/imports/align-import-core";
+import { parseCsvRules } from "@/lib/imports/csv";
 import { normalizeImportRow } from "@/lib/imports/normalize-row";
+import { validateImportedRuleRows } from "@/lib/validations/import";
 
 test("normalizeImportRow reads table-order columns", () => {
   const row = normalizeImportRow({
@@ -56,4 +59,55 @@ test("normalizeImportRow accepts extended import fields after table columns", ()
   assert.equal(row.appName, "Nginx Full");
   assert.equal(row.ruleComment, "web server");
   assert.equal(row.notes, "local note");
+});
+
+test("normalizeImportRow requires explicit action and normalizes enum casing and ipv6", () => {
+  assert.throws(() => normalizeImportRow({ toPort: "443" }), /action/i);
+
+  const row = normalizeImportRow({
+    action: " allow ",
+    direction: " out ",
+    protocol: " tcp ",
+    logMode: " log_all ",
+    ipv6: "YES",
+    toPort: "443",
+  });
+  assert.equal(row.action, "ALLOW");
+  assert.equal(row.direction, "OUT");
+  assert.equal(row.protocol, "TCP");
+  assert.equal(row.logMode, "LOG_ALL");
+  assert.equal(row.ipv6, true);
+
+  assert.equal(normalizeImportRow({ action: "ALLOW", ipv6: "TRUE" }).ipv6, true);
+  assert.equal(normalizeImportRow({ action: "ALLOW", ipv6: "false" }).ipv6, false);
+});
+
+test("alignImportCoreWithRemote fills toAddress for IN, OUT, and ROUTE", () => {
+  const outCore = alignImportCoreWithRemote(
+    normalizeImportRow({ action: "ALLOW", direction: "OUT", toPort: "443", protocol: "TCP" }),
+  );
+  const routeCore = alignImportCoreWithRemote(
+    normalizeImportRow({ action: "ALLOW", direction: "ROUTE", toPort: "80", protocol: "TCP" }),
+  );
+
+  assert.equal(outCore.toAddress, "any");
+  assert.equal(routeCore.toAddress, "any");
+});
+
+test("validateImportedRuleRows runs UFW sanitization checks", () => {
+  const invalid = normalizeImportRow({
+    action: "ALLOW",
+    interface: "eth0; rm -rf /",
+    toPort: "22",
+    protocol: "TCP",
+  });
+  const error = validateImportedRuleRows([invalid]);
+  assert.match(error ?? "", /Row 1:/);
+});
+
+test("parseCsvRules requires an action header and skips whitespace-only lines", () => {
+  assert.throws(() => parseCsvRules("port,protocol\n443,TCP\n"), /action/i);
+
+  const rows = parseCsvRules("action,toPort,protocol\nALLOW,443,TCP\n   \nDENY,80,TCP\n");
+  assert.equal(rows.length, 2);
 });

@@ -5,7 +5,6 @@ import type { UnifiedRuleRow } from "@/types/rule";
 import { createAuditEvent } from "@/server/services/audit.service";
 import {
   getDraftRules,
-  getOrCreateDraftSession,
   replaceDraftSessionRules,
 } from "@/server/services/draft.service";
 
@@ -14,7 +13,6 @@ export async function importRulesToDraft(
   userId: string,
   imported: ImportRuleRow[],
 ): Promise<{ rows: UnifiedRuleRow[]; duplicateCount: number; overlapCount: number }> {
-  await getOrCreateDraftSession(serverId, userId);
   const existing = await getDraftRules(serverId, userId);
 
   const existingRows: UnifiedRuleRow[] = existing

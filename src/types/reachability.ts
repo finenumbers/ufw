@@ -7,7 +7,7 @@ export type ServerReachability = {
 };
 
 export type ReachabilitySnapshot = {
-  probe: "pending" | "ready";
+  probe: "pending" | "ready" | "unavailable";
   refreshing: boolean;
   checkedAt: string | null;
   servers: ServerReachability[];

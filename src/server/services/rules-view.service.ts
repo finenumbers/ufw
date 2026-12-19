@@ -175,7 +175,7 @@ export function buildTableRowsFromSources(
 async function rebuildTableFromSources(
   serverId: string,
   userId: string,
-): Promise<UnifiedRuleRow[]> {
+): Promise<{ sessionId: string; rows: UnifiedRuleRow[] }> {
   const snapshot = await loadLatestSnapshot(serverId);
   const localRecords = await db.ruleRecord.findMany({
     where: { serverId },
@@ -192,9 +192,9 @@ async function rebuildTableFromSources(
         ),
       );
 
-  await seedDraftFromUnifiedRules(serverId, userId, rows, { savedAt: null });
+  const seeded = await seedDraftFromUnifiedRules(serverId, userId, rows, { savedAt: null });
   await syncDraftOriginStates(serverId, userId);
-  return rows;
+  return { sessionId: seeded.id, rows };
 }
 
 async function syncDraftFromRemoteSnapshot(
@@ -210,6 +210,37 @@ async function syncDraftFromRemoteSnapshot(
   return { skipped: false };
 }
 
+export async function refreshRemoteRulesUnlocked(
+  serverId: string,
+  userId: string,
+  tracker?: import("@/server/services/operation-progress.service").OperationTracker,
+  detection?: UfwDetectionResult,
+): Promise<void> {
+  if (detection) {
+    if (tracker) {
+      await tracker.startStep("load_ufw", semanticStep("load_ufw", "steps.load_ufw"));
+    }
+    await persistSnapshotFromDetection(serverId, userId, detection);
+    if (tracker) {
+      await tracker.completeStep("load_ufw");
+    }
+  } else {
+    await captureSnapshot(serverId, userId, { skipQueue: true });
+    if (tracker) {
+      await tracker.completeStep("load_ufw");
+    }
+  }
+
+  if (tracker) {
+    await tracker.startStep("draft_sync", semanticStep("draft_sync", "steps.draft_sync"));
+  }
+
+  await syncDraftFromRemoteSnapshot(serverId, userId);
+
+  if (tracker) {
+    await tracker.completeStep("draft_sync");
+  }
+}
 
 export async function refreshRemoteRules(
   serverId: string,
@@ -230,32 +261,7 @@ export async function refreshRemoteRules(
 
   await runForServer(
     serverId,
-    async () => {
-      if (detection) {
-        if (tracker) {
-          await tracker.startStep("load_ufw", semanticStep("load_ufw", "steps.load_ufw"));
-        }
-        await persistSnapshotFromDetection(serverId, userId, detection);
-        if (tracker) {
-          await tracker.completeStep("load_ufw");
-        }
-      } else {
-        await captureSnapshot(serverId, userId, { skipQueue: true });
-        if (tracker) {
-          await tracker.completeStep("load_ufw");
-        }
-      }
-
-      if (tracker) {
-        await tracker.startStep("draft_sync", semanticStep("draft_sync", "steps.draft_sync"));
-      }
-
-      await syncDraftFromRemoteSnapshot(serverId, userId);
-
-      if (tracker) {
-        await tracker.completeStep("draft_sync");
-      }
-    },
+    () => refreshRemoteRulesUnlocked(serverId, userId, tracker, detection),
     queueOptions,
   );
 }
@@ -301,12 +307,11 @@ async function ensureDraftRulesViewContext(serverId: string, userId: string) {
   });
 
   const session = await getOrCreateDraftSession(serverId, userId, { includeRules: false });
-  const draftCount = await db.draftRule.count({
-    where: { draftSessionId: session.id, isDeleted: false },
-  });
+  let sessionId = session.id;
 
-  if (draftCount === 0) {
-    await rebuildTableFromSources(serverId, userId);
+  if (!session.isSeeded) {
+    const rebuilt = await rebuildTableFromSources(serverId, userId);
+    sessionId = rebuilt.sessionId;
   }
 
   const remoteFingerprints = new Set(snapshot?.rules.map((rule) => rule.fingerprint) ?? []);
@@ -316,7 +321,7 @@ async function ensureDraftRulesViewContext(serverId: string, userId: string) {
   );
 
   return {
-    sessionId: session.id,
+    sessionId,
     remoteFingerprints,
     localFingerprints,
     ufwNumberByFingerprint,

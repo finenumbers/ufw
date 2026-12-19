@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { validateRuleCoreForUfw } from "@/lib/ufw/commands";
+import { sanitizeRuleCoreForUfwCommand } from "@/lib/ufw/sanitize";
 import type { RuleCore } from "@/types/rule";
 
 export const importRuleRowSchema = z.object({
@@ -42,9 +43,18 @@ function toRuleCore(row: ImportRuleRow): RuleCore {
 
 export function validateImportedRuleRows(rows: ImportRuleRow[]): string | null {
   for (let index = 0; index < rows.length; index += 1) {
-    const error = validateRuleCoreForUfw(toRuleCore(rows[index]!));
+    const core = toRuleCore(rows[index]!);
+    const error = validateRuleCoreForUfw(core);
     if (error) {
       return `Row ${index + 1}: ${error}`;
+    }
+
+    try {
+      sanitizeRuleCoreForUfwCommand(core);
+    } catch (sanitizeError) {
+      const message =
+        sanitizeError instanceof Error ? sanitizeError.message : "Invalid rule syntax";
+      return `Row ${index + 1}: ${message}`;
     }
   }
 

@@ -88,41 +88,57 @@ async function refresh(): Promise<void> {
       select: { id: true, host: true, useAwg: true },
       orderBy: { name: "asc" },
     });
-    const awgHosts = new Set(servers.filter((server) => server.useAwg).map((server) => server.host));
+    const awgHostSet = new Set(
+      servers.filter((server) => server.useAwg).map((server) => server.host.toLowerCase()),
+    );
     const hosts = [...new Set(servers.map((server) => server.host))];
     const skipped = new Set(hosts.filter((host) => shouldSkipPingHost(host)));
+    const probeableHosts = hosts.filter((host) => !skipped.has(host));
+    const directHosts = probeableHosts.filter((host) => !awgHostSet.has(host.toLowerCase()));
+    const awgHosts = probeableHosts.filter((host) => awgHostSet.has(host.toLowerCase()));
     const queue = new PQueue({ concurrency: PROBE_CONCURRENCY });
     const outcomes = new Map<string, PingOutcome>();
 
-    await Promise.all(
-      hosts
-        .filter((host) => !skipped.has(host))
-        .map((host) =>
-          queue.add(async () => {
-            if (!awgHosts.has(host)) {
-              outcomes.set(host, await probeAddress(host));
-              return;
-            }
-            try {
-              const outcome = await awgGate.shared(async () => {
-                const still = await db.server.findFirst({
-                  where: { host: { equals: host, mode: "insensitive" }, useAwg: true },
-                  select: { id: true },
-                });
-                if (!still) return probeAddress(host);
-                const ip = await steerAwgDestinationUnlocked(host);
-                return probeAddress(ip);
-              });
-              outcomes.set(host, outcome);
-            } catch (error) {
-              outcomes.set(host, {
-                kind: "unavailable",
-                reason: error instanceof Error ? error.message : "AmneziaWG is down",
-              });
-            }
-          }),
-        ),
+    const tasks: Array<Promise<void>> = directHosts.map((host) =>
+      queue.add(async () => {
+        outcomes.set(host, await probeAddress(host));
+      }),
     );
+
+    if (awgHosts.length > 0) {
+      tasks.push(
+        awgGate.shared(async () => {
+          const activeRows = await db.server.findMany({
+            where: { useAwg: true },
+            select: { host: true },
+          });
+          const activeAwgHosts = new Set(activeRows.map((row) => row.host.toLowerCase()));
+
+          await Promise.all(
+            awgHosts.map((host) =>
+              queue.add(async () => {
+                if (!activeAwgHosts.has(host.toLowerCase())) {
+                  outcomes.set(host, await probeAddress(host));
+                  return;
+                }
+                try {
+                  const ip = await steerAwgDestinationUnlocked(host);
+                  outcomes.set(host, await probeAddress(ip));
+                } catch (error) {
+                  outcomes.set(host, {
+                    kind: "unavailable",
+                    scope: "host",
+                    reason: error instanceof Error ? error.message : "AmneziaWG is down",
+                  });
+                }
+              }),
+            ),
+          );
+        }),
+      );
+    }
+
+    await Promise.all(tasks);
 
     const cycle = applyAddressResults({
       servers,
@@ -131,7 +147,9 @@ async function refresh(): Promise<void> {
       previous: state.observations,
     });
     if (cycle.probeUnavailable) {
-      const reason = [...outcomes.values()].find((outcome) => outcome.kind === "unavailable");
+      const reason = [...outcomes.values()].find(
+        (outcome) => outcome.kind === "unavailable" && outcome.scope !== "host",
+      );
       log.warn(
         { reason: reason?.kind === "unavailable" ? reason.reason : "ping failed" },
         "ICMP probe unavailable",
@@ -140,7 +158,7 @@ async function refresh(): Promise<void> {
     state.observations = cycle.observations;
     state.servers = cycle.servers;
     state.checkedAt = Date.now();
-    state.probe = "ready";
+    state.probe = cycle.probeUnavailable ? "unavailable" : "ready";
   } catch (error) {
     state.backoffUntil = Date.now() + REACHABILITY_BACKOFF_MS;
     log.warn(

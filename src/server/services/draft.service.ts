@@ -1,11 +1,12 @@
+import type { DraftRule, DraftSession, Prisma } from "@prisma/client";
+
 import { db } from "@/lib/db";
 import { computeFingerprint } from "@/lib/ufw/fingerprint";
 import { resolveRuleOriginState } from "@/lib/ufw/origin-state";
 import { generateId } from "@/lib/utils";
-import type { DraftRule, DraftSession } from "@prisma/client";
 import type { RuleDraftInput } from "@/types/rule";
 import { createAuditEvent } from "@/server/services/audit.service";
-import { loadLatestSnapshot, syncRuleRecordsFromDraft } from "@/server/services/snapshot.service";
+import { syncRuleRecordsFromDraft } from "@/server/services/snapshot.service";
 
 type DraftSessionWithRules = DraftSession & { rules: DraftRule[] };
 
@@ -16,6 +17,72 @@ function resolveDraftOriginState(
 ) {
   const fingerprint = row.fingerprint || computeFingerprint(row.core);
   return resolveRuleOriginState(fingerprint, remoteFingerprints, localFingerprints);
+}
+
+async function lockDraftKey(tx: Prisma.TransactionClient, serverId: string, userId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${serverId}:${userId}`}))`;
+}
+
+async function loadFingerprintsInTx(tx: Prisma.TransactionClient, serverId: string) {
+  const [snapshot, localRecords] = await Promise.all([
+    tx.serverSnapshot.findFirst({
+      where: { serverId },
+      orderBy: { capturedAt: "desc" },
+      select: { rules: { select: { fingerprint: true } } },
+    }),
+    tx.ruleRecord.findMany({
+      where: { serverId },
+      select: { fingerprint: true },
+    }),
+  ]);
+
+  return {
+    remoteFingerprints: new Set(snapshot?.rules.map((rule) => rule.fingerprint) ?? []),
+    localFingerprints: new Set(localRecords.map((rule) => rule.fingerprint)),
+  };
+}
+
+async function getOrCreateDraftSessionInTx(
+  tx: Prisma.TransactionClient,
+  serverId: string,
+  userId: string,
+  includeRules: boolean,
+): Promise<DraftSessionWithRules | DraftSession> {
+  const existing = await tx.draftSession.findFirst({
+    where: { serverId, userId, isActive: true },
+    include: includeRules ? { rules: { orderBy: { sortOrder: "asc" } } } : undefined,
+  });
+
+  if (existing) {
+    return existing;
+  }
+
+  return tx.draftSession.create({
+    data: { serverId, userId, isActive: true, isSeeded: false },
+    include: includeRules ? { rules: { orderBy: { sortOrder: "asc" } } } : undefined,
+  });
+}
+
+async function syncOriginStatesInTx(
+  tx: Prisma.TransactionClient,
+  serverId: string,
+  session: DraftSessionWithRules,
+): Promise<void> {
+  const { remoteFingerprints, localFingerprints } = await loadFingerprintsInTx(tx, serverId);
+
+  for (const rule of session.rules) {
+    const originState = resolveRuleOriginState(
+      rule.fingerprint,
+      remoteFingerprints,
+      localFingerprints,
+    );
+    if (originState !== rule.originState) {
+      await tx.draftRule.update({
+        where: { id: rule.id },
+        data: { originState },
+      });
+    }
+  }
 }
 
 export async function getOrCreateDraftSession(
@@ -36,25 +103,8 @@ export async function getOrCreateDraftSession(
   const includeRules = options?.includeRules ?? true;
 
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${serverId}:${userId}`}))`;
-
-    const existing = await tx.draftSession.findFirst({
-      where: { serverId, userId, isActive: true },
-      include: includeRules
-        ? { rules: { orderBy: { sortOrder: "asc" } } }
-        : undefined,
-    });
-
-    if (existing) {
-      return existing;
-    }
-
-    return tx.draftSession.create({
-      data: { serverId, userId, isActive: true },
-      include: includeRules
-        ? { rules: { orderBy: { sortOrder: "asc" } } }
-        : undefined,
-    });
+    await lockDraftKey(tx, serverId, userId);
+    return getOrCreateDraftSessionInTx(tx, serverId, userId, includeRules);
   });
 }
 
@@ -65,18 +115,18 @@ export async function seedDraftFromUnifiedRules(
   options?: { savedAt?: Date | null },
 ) {
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${serverId}:${userId}`}))`;
+    await lockDraftKey(tx, serverId, userId);
 
-    await tx.draftSession.updateMany({
-      where: { serverId, userId, isActive: true },
-      data: { isActive: false },
+    await tx.draftSession.deleteMany({
+      where: { serverId, userId },
     });
 
-    return tx.draftSession.create({
+    const created = await tx.draftSession.create({
       data: {
         serverId,
         userId,
         isActive: true,
+        isSeeded: true,
         savedAt: options?.savedAt !== undefined ? options.savedAt : null,
         rules: {
           create: rows.map((row, index) => ({
@@ -105,6 +155,8 @@ export async function seedDraftFromUnifiedRules(
       },
       include: { rules: { orderBy: { sortOrder: "asc" } } },
     });
+
+    return created;
   });
 }
 
@@ -113,60 +165,60 @@ export async function replaceDraftSessionRules(
   userId: string,
   rows: RuleDraftInput[],
 ) {
-  const session = await getOrCreateDraftSession(serverId, userId);
-  const snapshot = await loadLatestSnapshot(serverId);
-  const remoteFingerprints = new Set(
-    snapshot?.rules.map((rule) => rule.fingerprint) ?? [],
-  );
-  const localRecords = await db.ruleRecord.findMany({
-    where: { serverId },
-    select: { fingerprint: true },
-  });
-  const localFingerprints = new Set(localRecords.map((rule) => rule.fingerprint));
+  return db.$transaction(async (tx) => {
+    await lockDraftKey(tx, serverId, userId);
+    const session = (await getOrCreateDraftSessionInTx(
+      tx,
+      serverId,
+      userId,
+      false,
+    )) as DraftSession;
+    const { remoteFingerprints, localFingerprints } = await loadFingerprintsInTx(tx, serverId);
 
-  await db.$transaction([
-    db.draftRule.deleteMany({ where: { draftSessionId: session.id } }),
-    db.draftRule.createMany({
-      data: rows.map((row, index) => {
-        const fingerprint = row.fingerprint || computeFingerprint(row.core);
-        const originState = resolveDraftOriginState(
-          row,
-          remoteFingerprints,
-          localFingerprints,
-        );
+    await tx.draftRule.deleteMany({ where: { draftSessionId: session.id } });
+    if (rows.length > 0) {
+      await tx.draftRule.createMany({
+        data: rows.map((row, index) => {
+          const fingerprint = row.fingerprint || computeFingerprint(row.core);
+          const originState = resolveDraftOriginState(
+            row,
+            remoteFingerprints,
+            localFingerprints,
+          );
 
-        return {
-          draftSessionId: session.id,
-          clientRowId: row.clientRowId || generateId(),
-          fingerprint,
-          sortOrder: row.sortOrder ?? index,
-          action: row.core.action,
-          direction: row.core.direction ?? null,
-          interface: row.core.interface ?? null,
-          protocol: row.core.protocol ?? null,
-          fromAddress: row.core.fromAddress ?? null,
-          fromPort: row.core.fromPort ?? null,
-          toAddress: row.core.toAddress ?? null,
-          toPort: row.core.toPort ?? null,
-          appName: row.core.appName ?? null,
-          logMode: row.core.logMode,
-          ruleComment: row.core.ruleComment ?? null,
-          ipv6: row.core.ipv6,
-          group: row.ui.group ?? null,
-          name: row.ui.name ?? null,
-          notes: row.ui.notes ?? null,
-          originState,
-          isDeleted: row.isDeleted ?? false,
-        };
-      }),
-    }),
-    db.draftSession.update({
+          return {
+            draftSessionId: session.id,
+            clientRowId: row.clientRowId || generateId(),
+            fingerprint,
+            sortOrder: row.sortOrder ?? index,
+            action: row.core.action,
+            direction: row.core.direction ?? null,
+            interface: row.core.interface ?? null,
+            protocol: row.core.protocol ?? null,
+            fromAddress: row.core.fromAddress ?? null,
+            fromPort: row.core.fromPort ?? null,
+            toAddress: row.core.toAddress ?? null,
+            toPort: row.core.toPort ?? null,
+            appName: row.core.appName ?? null,
+            logMode: row.core.logMode,
+            ruleComment: row.core.ruleComment ?? null,
+            ipv6: row.core.ipv6,
+            group: row.ui.group ?? null,
+            name: row.ui.name ?? null,
+            notes: row.ui.notes ?? null,
+            originState,
+            isDeleted: row.isDeleted ?? false,
+          };
+        }),
+      });
+    }
+
+    return tx.draftSession.update({
       where: { id: session.id },
-      data: { savedAt: null },
-    }),
-  ]);
-
-  return getOrCreateDraftSession(serverId, userId);
+      data: { savedAt: null, isSeeded: true },
+      include: { rules: { orderBy: { sortOrder: "asc" } } },
+    });
+  });
 }
 
 export async function updateDraftRules(
@@ -174,72 +226,74 @@ export async function updateDraftRules(
   userId: string,
   rows: RuleDraftInput[],
 ) {
-  const session = await getOrCreateDraftSession(serverId, userId);
-  const snapshot = await loadLatestSnapshot(serverId);
-  const remoteFingerprints = new Set(
-    snapshot?.rules.map((rule) => rule.fingerprint) ?? [],
-  );
-  const localRecords = await db.ruleRecord.findMany({
-    where: { serverId },
-    select: { fingerprint: true },
-  });
-  const localFingerprints = new Set(localRecords.map((rule) => rule.fingerprint));
+  const updated = await db.$transaction(async (tx) => {
+    await lockDraftKey(tx, serverId, userId);
+    const session = (await getOrCreateDraftSessionInTx(
+      tx,
+      serverId,
+      userId,
+      false,
+    )) as DraftSession;
 
-  await db.$transaction([
-    db.draftRule.deleteMany({ where: { draftSessionId: session.id } }),
-    db.draftRule.createMany({
-      data: rows.map((row, index) => {
-        const fingerprint = row.fingerprint || computeFingerprint(row.core);
-        const originState = resolveDraftOriginState(
-          row,
-          remoteFingerprints,
-          localFingerprints,
-        );
-
-        return {
-          draftSessionId: session.id,
-          clientRowId: row.clientRowId,
-          fingerprint,
+    await syncRuleRecordsFromDraft(
+      serverId,
+      rows
+        .filter((row) => !row.isDeleted)
+        .map((row, index) => ({
+          fingerprint: row.fingerprint || computeFingerprint(row.core),
           sortOrder: row.sortOrder ?? index,
-          action: row.core.action,
-          direction: row.core.direction ?? null,
-          interface: row.core.interface ?? null,
-          protocol: row.core.protocol ?? null,
-          fromAddress: row.core.fromAddress ?? null,
-          fromPort: row.core.fromPort ?? null,
-          toAddress: row.core.toAddress ?? null,
-          toPort: row.core.toPort ?? null,
-          appName: row.core.appName ?? null,
-          logMode: row.core.logMode,
-          ruleComment: row.core.ruleComment ?? null,
-          ipv6: row.core.ipv6,
-          group: row.ui.group ?? null,
-          name: row.ui.name ?? null,
-          notes: row.ui.notes ?? null,
-          originState,
-          isDeleted: row.isDeleted ?? false,
-        };
-      }),
-    }),
-    db.draftSession.update({
+          core: row.core,
+          ui: row.ui,
+        })),
+      tx,
+    );
+
+    const { remoteFingerprints, localFingerprints } = await loadFingerprintsInTx(tx, serverId);
+
+    await tx.draftRule.deleteMany({ where: { draftSessionId: session.id } });
+    if (rows.length > 0) {
+      await tx.draftRule.createMany({
+        data: rows.map((row, index) => {
+          const fingerprint = row.fingerprint || computeFingerprint(row.core);
+          const originState = resolveDraftOriginState(
+            row,
+            remoteFingerprints,
+            localFingerprints,
+          );
+
+          return {
+            draftSessionId: session.id,
+            clientRowId: row.clientRowId,
+            fingerprint,
+            sortOrder: row.sortOrder ?? index,
+            action: row.core.action,
+            direction: row.core.direction ?? null,
+            interface: row.core.interface ?? null,
+            protocol: row.core.protocol ?? null,
+            fromAddress: row.core.fromAddress ?? null,
+            fromPort: row.core.fromPort ?? null,
+            toAddress: row.core.toAddress ?? null,
+            toPort: row.core.toPort ?? null,
+            appName: row.core.appName ?? null,
+            logMode: row.core.logMode,
+            ruleComment: row.core.ruleComment ?? null,
+            ipv6: row.core.ipv6,
+            group: row.ui.group ?? null,
+            name: row.ui.name ?? null,
+            notes: row.ui.notes ?? null,
+            originState,
+            isDeleted: row.isDeleted ?? false,
+          };
+        }),
+      });
+    }
+
+    return tx.draftSession.update({
       where: { id: session.id },
-      data: { savedAt: new Date() },
-    }),
-  ]);
-
-  await syncRuleRecordsFromDraft(
-    serverId,
-    rows
-      .filter((row) => !row.isDeleted)
-      .map((row, index) => ({
-        fingerprint: row.fingerprint || computeFingerprint(row.core),
-        sortOrder: row.sortOrder ?? index,
-        core: row.core,
-        ui: row.ui,
-      })),
-  );
-
-  await syncDraftOriginStates(serverId, userId);
+      data: { savedAt: new Date(), isSeeded: true },
+      include: { rules: { orderBy: { sortOrder: "asc" } } },
+    });
+  });
 
   await createAuditEvent({
     userId,
@@ -249,51 +303,20 @@ export async function updateDraftRules(
     metadata: { rulesCount: rows.length },
   });
 
-  return getOrCreateDraftSession(serverId, userId);
+  return updated;
 }
 
 export async function syncDraftOriginStates(serverId: string, userId: string): Promise<void> {
-  const session = await getOrCreateDraftSession(serverId, userId);
-  const snapshot = await loadLatestSnapshot(serverId);
-  const remoteFingerprints = new Set(
-    snapshot?.rules.map((rule) => rule.fingerprint) ?? [],
-  );
-  const localRecords = await db.ruleRecord.findMany({
-    where: { serverId },
-    select: { fingerprint: true },
+  await db.$transaction(async (tx) => {
+    await lockDraftKey(tx, serverId, userId);
+    const session = (await getOrCreateDraftSessionInTx(
+      tx,
+      serverId,
+      userId,
+      true,
+    )) as DraftSessionWithRules;
+    await syncOriginStatesInTx(tx, serverId, session);
   });
-  const localFingerprints = new Set(localRecords.map((rule) => rule.fingerprint));
-
-  const updates = session.rules
-    .map((rule) => {
-      const originState = resolveRuleOriginState(
-        rule.fingerprint,
-        remoteFingerprints,
-        localFingerprints,
-      );
-
-      if (originState === rule.originState) {
-        return null;
-      }
-
-      return { id: rule.id, originState };
-    })
-    .filter((entry): entry is { id: string; originState: typeof session.rules[number]["originState"] } =>
-      entry !== null,
-    );
-
-  if (updates.length === 0) {
-    return;
-  }
-
-  await db.$transaction(
-    updates.map((update) =>
-      db.draftRule.update({
-        where: { id: update.id },
-        data: { originState: update.originState },
-      }),
-    ),
-  );
 }
 
 export async function getDistinctRuleFieldValues(

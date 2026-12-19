@@ -10,8 +10,8 @@ import {
 export function createServerSchema(policy: SshTargetPolicy = DEFAULT_SSH_TARGET_POLICY) {
   return z
     .object({
-      name: z.string().min(1, "Name is required"),
-      host: z.string().min(1, "Host is required"),
+      name: z.string().trim().min(1, "Name is required"),
+      host: z.string().trim().min(1, "Host is required"),
       port: z.coerce.number().int().min(1).max(65535),
       identityId: z.string().min(1, "Identity is required"),
       useAwg: z.boolean(),

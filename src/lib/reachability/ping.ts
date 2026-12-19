@@ -9,7 +9,7 @@ const PROBE_FAILURE =
 export type PingOutcome =
   | { kind: "reply"; rttMs: number | null }
   | { kind: "timeout" }
-  | { kind: "unavailable"; reason: string };
+  | { kind: "unavailable"; reason: string; scope?: "global" | "host" };
 
 export function displayRttMs(rtt: number): number {
   return Math.max(1, Math.round(rtt));

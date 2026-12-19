@@ -8,8 +8,8 @@ import { validateSshHost } from "@/lib/validations/ssh-host";
 
 export const identityConfigEntrySchema = z
   .object({
-    name: z.string().min(1),
-    username: z.string().min(1),
+    name: z.string().trim().min(1),
+    username: z.string().trim().min(1),
     authMethod: authMethodSchema,
     password: z.string().optional(),
     privateKey: z.string().optional(),
@@ -21,10 +21,10 @@ export const identityConfigEntrySchema = z
 
 export const serverConfigEntrySchema = z
   .object({
-    name: z.string().min(1),
-    host: z.string().min(1),
+    name: z.string().trim().min(1),
+    host: z.string().trim().min(1),
     port: z.coerce.number().int().min(1).max(65535),
-    identityName: z.string().min(1),
+    identityName: z.string().trim().min(1),
     sshHostKeyFingerprint: z.string().nullable().optional(),
     useAwg: z.boolean().optional(),
   })

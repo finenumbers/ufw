@@ -1,8 +1,9 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma as PrismaNamespace, type Prisma } from "@prisma/client";
 
 import { awgGate } from "@/lib/awg/gate";
 import { registerAwgScanLease } from "@/lib/awg/scan-leases";
 import { db } from "@/lib/db";
+import { createChildLogger } from "@/lib/logger";
 import { steerAwgDestinationUnlocked } from "@/server/services/awg-steer";
 import { getPortScanHistoryLimit } from "@/lib/port-scan/config";
 import { buildCoverageMap } from "@/lib/port-scan/coverage";
@@ -17,6 +18,8 @@ import {
   type OperationTracker,
 } from "@/server/services/operation-progress.service";
 import { loadLatestSnapshot } from "@/server/services/snapshot.service";
+
+const log = createChildLogger("port-scan");
 
 export const PORT_SCAN_IN_PROGRESS = "scan_in_progress";
 
@@ -247,7 +250,7 @@ async function runPortScanPipeline(scanId: string, tracker: OperationTracker): P
       await tracker.setProgress(2, 4, { key: "messages.port_scan_enrichment" });
 
       const enrichment = await runNmapEnrichment(scanAddress, discovery.rows, signal);
-      return { discovery, enrichment };
+      return { scanAddress, discovery, enrichment };
     };
 
     const probed = scan.server.useAwg
@@ -276,7 +279,7 @@ async function runPortScanPipeline(scanId: string, tracker: OperationTracker): P
           }
         })()
       : await probe((await resolveScanTarget(scan.server.host)).ip);
-    const { discovery, enrichment } = probed;
+    const { scanAddress, discovery, enrichment } = probed;
 
     await tracker.completeStep("enrichment");
     await tracker.startStep("normalize", semanticStep("normalize", "steps.port_scan_normalize"));
@@ -287,16 +290,21 @@ async function runPortScanPipeline(scanId: string, tracker: OperationTracker): P
       snapshot?.rules.map((rule) => ({
         action: rule.action,
         direction: rule.direction,
+        interface: rule.interface,
         protocol: rule.protocol,
         fromAddress: rule.fromAddress,
+        toAddress: rule.toAddress,
         toPort: rule.toPort,
         fromPort: rule.fromPort,
+        appName: rule.appName,
+        ipv6: rule.ipv6,
+        sortOrder: rule.sortOrder,
       })) ?? [];
 
     const coverageMap = buildCoverageMap(
       discovery.rows.map((row) => ({ port: row.port, protocol: row.protocol })),
       coverageRules,
-      { ufwActive: snapshot?.ufwActive },
+      { ufwActive: snapshot?.ufwActive, targetIpv6: scanAddress.includes(":") },
     );
 
     const normalized = mergeDiscoveryAndEnrichment(
@@ -307,7 +315,6 @@ async function runPortScanPipeline(scanId: string, tracker: OperationTracker): P
     const summary = summarizeFindings(normalized);
 
     await replacePortScanFindings(scanId, normalized);
-    await trimScanHistory(scan.serverId);
 
     await db.portScan.update({
       where: { id: scanId },
@@ -335,19 +342,37 @@ async function runPortScanPipeline(scanId: string, tracker: OperationTracker): P
   } catch (error) {
     const message = error instanceof Error ? error.message : "Port scan failed";
 
-    await db.portScan.update({
-      where: { id: scanId },
-      data: {
-        status: "FAILED",
-        errorMessage: message,
-        completedAt: new Date(),
-      },
-    });
+    try {
+      await db.portScan.update({
+        where: { id: scanId },
+        data: {
+          status: "FAILED",
+          errorMessage: message,
+          completedAt: new Date(),
+        },
+      });
+    } catch (updateError) {
+      if (
+        !(
+          updateError instanceof PrismaNamespace.PrismaClientKnownRequestError &&
+          updateError.code === "P2025"
+        )
+      ) {
+        throw updateError;
+      }
+    }
 
     await tracker.fail(
       { key: "messages.port_scan_failed", params: { error: message } },
       [message],
     );
+  } finally {
+    await trimScanHistory(scan.serverId).catch((trimError) => {
+      log.warn(
+        { err: trimError, serverId: scan.serverId },
+        "Failed to trim port scan history",
+      );
+    });
   }
 }
 
@@ -385,12 +410,27 @@ export async function startPortScan(params: {
     ],
   });
 
-  const { scanId } = await createPortScanJob({
-    serverId: server.id,
-    userId: params.userId,
-    targetHost: server.host,
-    operationLogId: tracker.operationId,
-  });
+  let scanId: string;
+  try {
+    const created = await createPortScanJob({
+      serverId: server.id,
+      userId: params.userId,
+      targetHost: server.host,
+      operationLogId: tracker.operationId,
+    });
+    scanId = created.scanId;
+  } catch (error) {
+    if (
+      error instanceof PrismaNamespace.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      await db.operationLog
+        .delete({ where: { id: tracker.operationId } })
+        .catch(() => undefined);
+      throw new Error(PORT_SCAN_IN_PROGRESS);
+    }
+    throw error;
+  }
 
   await createAuditEvent({
     userId: params.userId,
@@ -400,7 +440,12 @@ export async function startPortScan(params: {
     metadata: { scanId, profile: "FULL", targetHost: server.host },
   });
 
-  void runPortScanPipeline(scanId, tracker);
+  void runPortScanPipeline(scanId, tracker).catch((error) => {
+    log.error(
+      { err: error, scanId, serverId: server.id },
+      "Unhandled port scan pipeline error",
+    );
+  });
 
   return { scanId, operationId: tracker.operationId };
 }

@@ -5,6 +5,7 @@ import { parseUnifiedRuleRows } from "@/lib/validations/rule";
 import type { ApplyPreviewResult } from "@/types/apply";
 import type { UfwDetectionResult } from "@/types/ufw";
 import { db } from "@/lib/db";
+import { runForServer } from "@/lib/queue/queue-registry";
 import { diffDesiredVsRemote } from "@/lib/ufw/diff";
 import { UFW_STATUS_UNREADABLE } from "@/lib/ufw/read-state";
 import {
@@ -52,6 +53,27 @@ import { syncDraftOriginStates, updateDraftRules } from "@/server/services/draft
 import type { ApplyPlan } from "@/types/apply";
 
 const log = createChildLogger("apply-service");
+const APPLY_SESSION_RETENTION_COUNT = 20;
+
+async function pruneOldApplySessions(serverId: string): Promise<void> {
+  const stale = await db.applySession.findMany({
+    where: {
+      serverId,
+      status: { notIn: ["PENDING", "RUNNING"] },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+    skip: APPLY_SESSION_RETENTION_COUNT,
+  });
+
+  if (stale.length === 0) {
+    return;
+  }
+
+  await db.applySession.deleteMany({
+    where: { id: { in: stale.map((session) => session.id) } },
+  });
+}
 
 export const APPLY_REMOTE_CHANGED = "APPLY_REMOTE_CHANGED";
 export const APPLY_HOST_KEY_UNVERIFIED =
@@ -263,6 +285,8 @@ export async function previewApply(
     metadata: { sessionId: session.id, summary },
   });
 
+  await pruneOldApplySessions(serverId);
+
   return { sessionId: session.id, plan: { items: plan.items, summary } };
 }
 
@@ -380,7 +404,9 @@ export async function confirmApply(
     });
 
     try {
-      await runDbOnlySave(session.serverId, userId, desiredRows, tracker);
+      await runForServer(session.serverId, () =>
+        runDbOnlySave(session.serverId, userId, desiredRows, tracker),
+      );
 
       await db.applySession.update({
         where: { id: sessionId },
@@ -394,6 +420,7 @@ export async function confirmApply(
         entityId: sessionId,
       });
 
+      await pruneOldApplySessions(session.serverId);
       await tracker.complete({ key: "messages.apply_complete" }, summaryForTracker(summary));
       return { success: true };
     } catch (error) {
@@ -456,6 +483,8 @@ export async function confirmApply(
         const ufwChanges = hasApplyChanges(plan);
 
         if (!ufwChanges) {
+          await updateDraftRules(session.serverId, userId, desiredRows);
+          await syncDraftOriginStates(session.serverId, userId);
           return {
             execResult: { success: true, errors: [] as string[], partial: false },
             detection: initialDetection,
@@ -583,9 +612,6 @@ export async function confirmApply(
     );
 
     if (sshResult.dbOnly) {
-      await updateDraftRules(session.serverId, userId, desiredRows);
-      await syncDraftOriginStates(session.serverId, userId);
-
       await db.applySession.update({
         where: { id: sessionId },
         data: { status: "SUCCESS", completedAt: new Date() },
@@ -598,6 +624,7 @@ export async function confirmApply(
         entityId: sessionId,
       });
 
+      await pruneOldApplySessions(session.serverId);
       await tracker.complete({ key: "messages.apply_complete" }, summaryForTracker(summary));
       return { success: true };
     }
@@ -690,6 +717,7 @@ export async function confirmApply(
       entityId: sessionId,
     });
 
+    await pruneOldApplySessions(session.serverId);
     await tracker.complete({ key: "messages.apply_complete" }, summaryForTracker(summary));
 
     return { success: true };

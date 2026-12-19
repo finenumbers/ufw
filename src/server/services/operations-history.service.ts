@@ -1,42 +1,48 @@
 import { db } from "@/lib/db";
-import { createAuditEvent } from "@/server/services/audit.service";
 
 export async function clearOperationsHistory(
   userId: string,
 ): Promise<{ success: true } | { success: false; error: string }> {
-  const activeOperation = await db.operationLog.findFirst({
-    where: { status: { in: ["PENDING", "RUNNING"] } },
-  });
+  return db.$transaction(async (tx) => {
+    const activeOperation = await tx.operationLog.findFirst({
+      where: { status: { in: ["PENDING", "RUNNING"] } },
+      select: { id: true },
+    });
 
-  if (activeOperation) {
-    return {
-      success: false,
-      error: "RUNNING_OPERATION",
-    };
-  }
+    if (activeOperation) {
+      return {
+        success: false as const,
+        error: "RUNNING_OPERATION",
+      };
+    }
 
-  const [operationCount, auditCount] = await Promise.all([
-    db.operationLog.count(),
-    db.auditEvent.count(),
-  ]);
+    const [operationCount, auditCount] = await Promise.all([
+      tx.operationLog.count({
+        where: { status: { notIn: ["PENDING", "RUNNING"] } },
+      }),
+      tx.auditEvent.count(),
+    ]);
 
-  const purgeAudit = await createAuditEvent({
-    userId,
-    action: "OPERATIONS_CLEARED",
-    entityType: "operations",
-    entityId: "history",
-    metadata: {
-      operationCount,
-      auditCount,
-    },
-  });
+    const purgeAudit = await tx.auditEvent.create({
+      data: {
+        userId,
+        action: "OPERATIONS_CLEARED",
+        entityType: "operations",
+        entityId: "history",
+        metadata: {
+          operationCount,
+          auditCount,
+        },
+      },
+    });
 
-  await db.$transaction([
-    db.operationLog.deleteMany({}),
-    db.auditEvent.deleteMany({
+    await tx.operationLog.deleteMany({
+      where: { status: { notIn: ["PENDING", "RUNNING"] } },
+    });
+    await tx.auditEvent.deleteMany({
       where: { id: { not: purgeAudit.id } },
-    }),
-  ]);
+    });
 
-  return { success: true };
+    return { success: true as const };
+  });
 }

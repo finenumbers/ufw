@@ -1,4 +1,8 @@
 import { spawn } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
+
+const MAX_STDOUT_BYTES = 5_000_000;
+const MAX_STDERR_BYTES = 1_000_000;
 
 export type CommandResult = {
   stdout: string;
@@ -6,6 +10,7 @@ export type CommandResult = {
   exitCode: number;
   timedOut: boolean;
   aborted: boolean;
+  truncated: boolean;
 };
 
 export async function runCommand(
@@ -21,6 +26,7 @@ export async function runCommand(
       exitCode: 1,
       timedOut: false,
       aborted: true,
+      truncated: false,
     };
   }
 
@@ -29,10 +35,15 @@ export async function runCommand(
       stdio: ["ignore", "pipe", "pipe"],
     });
 
+    const outDecoder = new StringDecoder("utf8");
+    const errDecoder = new StringDecoder("utf8");
     let stdout = "";
     let stderr = "";
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
     let timedOut = false;
     let aborted = false;
+    let truncated = false;
     let settled = false;
 
     const cleanup = () => {
@@ -68,36 +79,60 @@ export async function runCommand(
     }, timeoutMs);
 
     child.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString();
-      if (stdout.length > 5_000_000) {
-        stdout = stdout.slice(0, 5_000_000);
+      if (stdoutBytes >= MAX_STDOUT_BYTES) {
+        truncated = true;
+        return;
       }
+      const remaining = MAX_STDOUT_BYTES - stdoutBytes;
+      if (chunk.length > remaining) {
+        stdout += outDecoder.write(chunk.subarray(0, remaining));
+        stdoutBytes = MAX_STDOUT_BYTES;
+        truncated = true;
+        return;
+      }
+      stdout += outDecoder.write(chunk);
+      stdoutBytes += chunk.length;
     });
 
     child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString();
-      if (stderr.length > 1_000_000) {
-        stderr = stderr.slice(0, 1_000_000);
+      if (stderrBytes >= MAX_STDERR_BYTES) {
+        truncated = true;
+        return;
       }
+      const remaining = MAX_STDERR_BYTES - stderrBytes;
+      if (chunk.length > remaining) {
+        stderr += errDecoder.write(chunk.subarray(0, remaining));
+        stderrBytes = MAX_STDERR_BYTES;
+        truncated = true;
+        return;
+      }
+      stderr += errDecoder.write(chunk);
+      stderrBytes += chunk.length;
     });
 
     child.on("close", (code) => {
+      stdout += outDecoder.end();
+      stderr += errDecoder.end();
       finish({
         stdout,
         stderr,
         exitCode: code ?? 1,
         timedOut,
         aborted,
+        truncated,
       });
     });
 
     child.on("error", (error) => {
+      stdout += outDecoder.end();
+      stderr += errDecoder.end();
       finish({
         stdout,
         stderr: `${stderr}\n${error.message}`.trim(),
         exitCode: 1,
         timedOut,
         aborted,
+        truncated,
       });
     });
   });

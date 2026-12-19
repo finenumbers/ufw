@@ -230,6 +230,7 @@ model Server {
   operationLogs OperationLog[]
   portScans     PortScan[]
   @@unique([host, port, identityId])
+  @@index([identityId])
   @@map("server")
 }
 
@@ -334,6 +335,7 @@ model DraftSession {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   isActive  Boolean  @default(true)
+  isSeeded  Boolean  @default(false)
   savedAt   DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -393,6 +395,7 @@ model ApplySession {
   items ApplySessionItem[]
 
   @@index([serverId, createdAt(sort: Desc)])
+  @@index([serverId, status])
   @@map("apply_session")
 }
 
@@ -429,6 +432,7 @@ model OperationLog {
   @@index([createdAt(sort: Desc)])
   @@index([serverId, createdAt(sort: Desc)])
   @@index([serverId, status, createdAt(sort: Desc)])
+  @@index([serverId, status, updatedAt(sort: Desc)])
   @@map("operation_log")
 }
 
@@ -443,6 +447,7 @@ model AuditEvent {
   createdAt  DateTime    @default(now())
 
   @@index([createdAt(sort: Desc)])
+  @@index([entityType, entityId])
   @@map("audit_event")
 }
 

@@ -19,39 +19,69 @@ import { upsertIdentityFromConfig } from "@/server/services/identity.service";
 import { reconcileAwgRoutes } from "@/server/services/awg.service";
 import { upsertServerFromConfig } from "@/server/services/server.service";
 
-type ExistingConfigSnapshotEntry = Awaited<
-  ReturnType<typeof listExistingConfigSnapshot>
->[number];
+type ExistingConfigSnapshotEntry = {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  identityName: string;
+  sshHostKeyFingerprint: string | null;
+  useAwg: boolean;
+  identity: IdentityConfigEntry;
+};
 
-async function listExistingConfigSnapshot() {
-  const servers = await db.server.findMany({
-    include: {
-      identity: { include: { credential: true } },
-    },
+async function listExistingIdentitiesSnapshot(): Promise<IdentityConfigEntry[]> {
+  const identities = await db.sshIdentity.findMany({
+    include: { credential: true },
     orderBy: { name: "asc" },
   });
 
-  return Promise.all(
-    servers.map(async (server) => {
-      if (!server.identity.credential) {
+  return identities.map((identity) => {
+    if (!identity.credential) {
+      throw new Error(`Identity credentials missing for ${identity.name}`);
+    }
+
+    const secrets = decryptCredential({
+      encryptedData: identity.credential.encryptedData,
+      iv: identity.credential.iv,
+      authTag: identity.credential.authTag,
+      keyVersion: identity.credential.keyVersion,
+    });
+
+    return {
+      name: identity.name,
+      username: identity.username,
+      authMethod: identity.authMethod,
+      password: secrets.password,
+      privateKey: secrets.privateKey,
+      passphrase: secrets.passphrase,
+    };
+  });
+}
+
+async function listExistingConfigSnapshot(): Promise<{
+  identities: IdentityConfigEntry[];
+  servers: ExistingConfigSnapshotEntry[];
+}> {
+  const [identities, servers] = await Promise.all([
+    listExistingIdentitiesSnapshot(),
+    db.server.findMany({
+      include: {
+        identity: { select: { name: true } },
+      },
+      orderBy: { name: "asc" },
+    }),
+  ]);
+
+  const identityByName = new Map(identities.map((identity) => [identity.name, identity]));
+
+  return {
+    identities,
+    servers: servers.map((server) => {
+      const identity = identityByName.get(server.identity.name);
+      if (!identity) {
         throw new Error(`Identity credentials missing for ${server.host}`);
       }
-
-      const secrets = decryptCredential({
-        encryptedData: server.identity.credential.encryptedData,
-        iv: server.identity.credential.iv,
-        authTag: server.identity.credential.authTag,
-        keyVersion: server.identity.credential.keyVersion,
-      });
-
-      const identity: IdentityConfigEntry = {
-        name: server.identity.name,
-        username: server.identity.username,
-        authMethod: server.identity.authMethod,
-        password: secrets.password,
-        privateKey: secrets.privateKey,
-        passphrase: secrets.passphrase,
-      };
 
       return {
         id: server.id,
@@ -64,7 +94,7 @@ async function listExistingConfigSnapshot() {
         identity,
       };
     }),
-  );
+  };
 }
 
 export async function buildServersConfigExport(
@@ -73,19 +103,14 @@ export async function buildServersConfigExport(
   data: ServersConfigFileV2;
   filename: string;
 }> {
-  const servers = await listExistingConfigSnapshot();
+  const { identities, servers } = await listExistingConfigSnapshot();
   const exportedAt = new Date().toISOString();
-
-  const identitiesByName = new Map<string, IdentityConfigEntry>();
-  for (const server of servers) {
-    identitiesByName.set(server.identity.name, server.identity);
-  }
 
   const data: ServersConfigFileV2 = {
     format: "ufw-remote-manager-servers",
     version: 2,
     exportedAt,
-    identities: Array.from(identitiesByName.values()).map((identity) => ({
+    identities: identities.map((identity) => ({
       name: identity.name,
       username: identity.username,
       authMethod: identity.authMethod,
@@ -122,7 +147,7 @@ export async function buildServersConfigExport(
 
 export async function diffServersConfigImport(content: string): Promise<ServersConfigImportDiff> {
   const parsed = parseNormalizedServersConfigFile(content);
-  const existing = await listExistingConfigSnapshot();
+  const { servers: existing } = await listExistingConfigSnapshot();
   return diffServersConfigEntries(parsed, existing);
 }
 
@@ -133,22 +158,36 @@ async function assertNoActiveServerOperations(serverIds: string[]): Promise<void
 
   await prepareServersForMaintenanceOperation();
 
-  const [runningOperation, activeApply] = await Promise.all([
+  const [activeOperation, activeApply, activePortScan] = await Promise.all([
     db.operationLog.findFirst({
       where: {
         serverId: { in: serverIds },
-        status: "RUNNING",
+        status: { in: ["PENDING", "RUNNING"] },
       },
+      select: { id: true },
     }),
     db.applySession.findFirst({
       where: {
         serverId: { in: serverIds },
-        status: "RUNNING",
+        status: { in: ["PENDING", "RUNNING"] },
       },
+      select: { id: true },
+    }),
+    db.portScan.findFirst({
+      where: {
+        serverId: { in: serverIds },
+        status: { in: ["PENDING", "RUNNING"] },
+      },
+      select: { id: true },
     }),
   ]);
 
-  if (runningOperation || activeApply || serverIds.some((serverId) => isServerQueueBusy(serverId))) {
+  if (
+    activeOperation ||
+    activeApply ||
+    activePortScan ||
+    serverIds.some((serverId) => isServerQueueBusy(serverId))
+  ) {
     throw new Error("Cannot import configuration while a server operation is running");
   }
 }
@@ -181,7 +220,6 @@ async function applyNormalizedConfigInTransaction(
         port: entry.port,
         identityId,
         sshHostKeyFingerprint: entry.sshHostKeyFingerprint,
-        sshHostKeyVerified: false,
         useAwg: entry.useAwg,
       },
       userId,
@@ -225,8 +263,8 @@ export async function applyServersConfigImport(
   userId: string,
 ): Promise<{ diff: ServersConfigImportDiff }> {
   const parsed = parseNormalizedServersConfigFile(content);
-  const diff = await diffServersConfigImport(content);
-  const existingSnapshot = await listExistingConfigSnapshot();
+  const { servers: existingSnapshot } = await listExistingConfigSnapshot();
+  const diff = diffServersConfigEntries(parsed, existingSnapshot);
 
   await assertNoActiveServerOperations(existingSnapshot.map((server) => server.id));
 

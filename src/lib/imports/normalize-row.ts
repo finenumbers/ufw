@@ -3,17 +3,21 @@ import { importRuleRowSchema, type ImportRuleRow } from "@/lib/validations/impor
 function readString(raw: Record<string, unknown>, ...keys: string[]): string | undefined {
   for (const key of keys) {
     const value = raw[key];
-    if (value === undefined || value === null || value === "") {
+    if (value === undefined || value === null) {
       continue;
     }
-    return String(value);
+    const text = String(value).trim();
+    if (!text) {
+      continue;
+    }
+    return text;
   }
   return undefined;
 }
 
-function readOptionalString(raw: Record<string, unknown>, ...keys: string[]): string | undefined {
+function readEnumString(raw: Record<string, unknown>, ...keys: string[]): string | undefined {
   const value = readString(raw, ...keys);
-  return value;
+  return value ? value.toUpperCase() : undefined;
 }
 
 function readIpv6(raw: Record<string, unknown>): boolean | undefined {
@@ -21,26 +25,45 @@ function readIpv6(raw: Record<string, unknown>): boolean | undefined {
   if (value === undefined || value === null || value === "") {
     return undefined;
   }
-  return value === true || value === "true" || value === 1 || value === "1";
+  if (typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "number") {
+    if (value === 1) return true;
+    if (value === 0) return false;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized === "true" || normalized === "yes" || normalized === "1") {
+    return true;
+  }
+  if (normalized === "false" || normalized === "no" || normalized === "0") {
+    return false;
+  }
+  throw new Error(`Invalid ipv6 value: "${String(value).trim()}"`);
 }
 
 export function normalizeImportRow(raw: Record<string, unknown>): ImportRuleRow {
+  const action = readEnumString(raw, "action", "Action");
+  if (!action) {
+    throw new Error("Missing required 'action' field");
+  }
+
   const mapped = {
-    action: readString(raw, "action", "Action") ?? "ALLOW",
-    direction: readOptionalString(raw, "direction", "Direction"),
-    interface: readOptionalString(raw, "interface", "Interface"),
-    protocol: readOptionalString(raw, "protocol", "Protocol") as ImportRuleRow["protocol"],
-    fromAddress: readOptionalString(raw, "fromAddress", "from", "From"),
-    fromPort: readOptionalString(raw, "fromPort", "from port", "From Port"),
-    toAddress: readOptionalString(raw, "toAddress", "to", "To"),
-    toPort: readOptionalString(raw, "toPort", "port", "Port", "To Port"),
-    appName: readOptionalString(raw, "appName", "app", "App"),
-    logMode: readOptionalString(raw, "logMode", "log", "Log") as ImportRuleRow["logMode"],
-    ruleComment: readOptionalString(raw, "ruleComment", "comment", "Comment"),
+    action,
+    direction: readEnumString(raw, "direction", "Direction"),
+    interface: readString(raw, "interface", "Interface"),
+    protocol: readEnumString(raw, "protocol", "Protocol") as ImportRuleRow["protocol"],
+    fromAddress: readString(raw, "fromAddress", "from", "From"),
+    fromPort: readString(raw, "fromPort", "from port", "From Port"),
+    toAddress: readString(raw, "toAddress", "to", "To"),
+    toPort: readString(raw, "toPort", "port", "Port", "To Port"),
+    appName: readString(raw, "appName", "app", "App"),
+    logMode: readEnumString(raw, "logMode", "log", "Log") as ImportRuleRow["logMode"],
+    ruleComment: readString(raw, "ruleComment", "comment", "Comment"),
     ipv6: readIpv6(raw),
-    group: readOptionalString(raw, "group", "Group"),
-    name: readOptionalString(raw, "name", "Name"),
-    notes: readOptionalString(raw, "notes", "Notes"),
+    group: readString(raw, "group", "Group"),
+    name: readString(raw, "name", "Name"),
+    notes: readString(raw, "notes", "Notes"),
   };
 
   return importRuleRowSchema.parse(mapped);

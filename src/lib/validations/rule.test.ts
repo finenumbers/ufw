@@ -88,3 +88,16 @@ test("parseUnifiedRuleRows rejects invalid logMode enum", () => {
     /Invalid rule data at 0\.core\.logMode/,
   );
 });
+
+test("parseUnifiedRuleRows validates schema before computing fingerprint", () => {
+  assert.throws(
+    () =>
+      parseUnifiedRuleRows([
+        {
+          ...validRow,
+          core: { ...validRow.core, fromAddress: 12345 as unknown as string },
+        },
+      ]),
+    /Invalid rule data at 0\.core\.fromAddress/,
+  );
+});

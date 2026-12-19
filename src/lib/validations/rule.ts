@@ -32,7 +32,7 @@ const ruleCoreSchema = z.object({
 
 const unifiedRuleRowSchema = z.object({
   clientRowId: z.string().min(1),
-  fingerprint: z.string().min(1),
+  fingerprint: z.string().optional(),
   core: ruleCoreSchema,
   ui: z.object({
     group: z.string().nullish(),
@@ -54,32 +54,16 @@ const unifiedRuleRowSchema = z.object({
 
 const unifiedRuleRowsSchema = z.array(unifiedRuleRowSchema);
 
-function withComputedFingerprints(value: unknown): unknown {
-  if (!Array.isArray(value)) {
-    return value;
-  }
-
-  return value.map((row) => {
-    if (!row || typeof row !== "object" || !("core" in row)) {
-      return row;
-    }
-
-    const candidate = row as UnifiedRuleRow;
-    if (!candidate.core || typeof candidate.core !== "object") {
-      return row;
-    }
-
-    return { ...candidate, fingerprint: computeFingerprint(candidate.core) };
-  });
-}
-
 export function parseUnifiedRuleRows(value: unknown): UnifiedRuleRow[] {
-  const parsed = unifiedRuleRowsSchema.safeParse(withComputedFingerprints(value));
+  const parsed = unifiedRuleRowsSchema.safeParse(value);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const path = issue?.path.join(".") || "rows";
     throw new Error(`Invalid rule data at ${path}: ${issue?.message ?? "validation failed"}`);
   }
 
-  return parsed.data;
+  return parsed.data.map((row) => ({
+    ...row,
+    fingerprint: computeFingerprint(row.core),
+  }));
 }

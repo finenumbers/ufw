@@ -4,7 +4,11 @@ import { createChildLogger } from "@/lib/logger";
 
 const log = createChildLogger("queue-registry");
 
-const queues = new Map<string, PQueue>();
+const globalForQueues = globalThis as unknown as {
+  __ufwServerQueues?: Map<string, PQueue>;
+};
+
+const queues = (globalForQueues.__ufwServerQueues ??= new Map<string, PQueue>());
 
 function getQueue(serverId: string): PQueue {
   let queue = queues.get(serverId);
@@ -30,14 +34,6 @@ export async function runForServer<T>(
     await options?.onStart?.();
     return task();
   }) as Promise<T>;
-}
-
-export async function waitForServerQueueIdle(serverId: string): Promise<void> {
-  const queue = queues.get(serverId);
-  if (!queue) {
-    return;
-  }
-  await queue.onIdle();
 }
 
 export function clearServerQueue(serverId: string): void {

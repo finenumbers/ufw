@@ -1,4 +1,4 @@
-import type { AuthMethod, Prisma } from "@prisma/client";
+import { Prisma as PrismaNamespace, type AuthMethod, type Prisma } from "@prisma/client";
 
 import { decryptCredential, encryptCredential } from "@/lib/crypto";
 import { db } from "@/lib/db";
@@ -68,24 +68,35 @@ export async function createIdentity(
     passphrase: input.passphrase,
   });
 
-  const identity = await db.sshIdentity.create({
-    data: {
-      name: input.name,
-      username: input.username,
-      authMethod: input.authMethod,
-      credential: {
-        create: {
-          encryptedData: encrypted.encryptedData,
-          iv: encrypted.iv,
-          authTag: encrypted.authTag,
-          keyVersion: encrypted.keyVersion,
+  let identity;
+  try {
+    identity = await db.sshIdentity.create({
+      data: {
+        name: input.name,
+        username: input.username,
+        authMethod: input.authMethod,
+        credential: {
+          create: {
+            encryptedData: encrypted.encryptedData,
+            iv: encrypted.iv,
+            authTag: encrypted.authTag,
+            keyVersion: encrypted.keyVersion,
+          },
         },
       },
-    },
-    include: {
-      _count: { select: { servers: true } },
-    },
-  });
+      include: {
+        _count: { select: { servers: true } },
+      },
+    });
+  } catch (error) {
+    if (
+      error instanceof PrismaNamespace.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      return { success: false, error: "An identity with this name already exists" };
+    }
+    throw error;
+  }
 
   await createAuditEvent({
     userId,
@@ -153,27 +164,40 @@ export async function updateIdentity(
     };
   }
 
-  const identity = await db.sshIdentity.update({
-    where: { id },
-    data: {
-      name: input.name,
-      username: input.username,
-      authMethod: input.authMethod,
-      ...(credentialUpdate
-        ? {
-            credential: {
-              upsert: {
-                create: credentialUpdate,
-                update: credentialUpdate,
+  let identity;
+  try {
+    identity = await db.sshIdentity.update({
+      where: { id },
+      data: {
+        name: input.name,
+        username: input.username,
+        authMethod: input.authMethod,
+        ...(credentialUpdate
+          ? {
+              credential: {
+                upsert: {
+                  create: credentialUpdate,
+                  update: credentialUpdate,
+                },
               },
-            },
-          }
-        : {}),
-    },
-    include: {
-      _count: { select: { servers: true } },
-    },
-  });
+            }
+          : {}),
+      },
+      include: {
+        _count: { select: { servers: true } },
+      },
+    });
+  } catch (error) {
+    if (error instanceof PrismaNamespace.PrismaClientKnownRequestError) {
+      if (error.code === "P2002") {
+        return { success: false, error: "An identity with this name already exists" };
+      }
+      if (error.code === "P2025") {
+        return { success: false, error: "Identity not found" };
+      }
+    }
+    throw error;
+  }
 
   await createAuditEvent({
     userId,
@@ -221,7 +245,22 @@ export async function deleteIdentity(
     };
   }
 
-  await db.sshIdentity.delete({ where: { id } });
+  try {
+    await db.sshIdentity.delete({ where: { id } });
+  } catch (error) {
+    if (error instanceof PrismaNamespace.PrismaClientKnownRequestError) {
+      if (error.code === "P2003") {
+        return {
+          success: false,
+          error: "Cannot delete identity because it is used by one or more servers",
+        };
+      }
+      if (error.code === "P2025") {
+        return { success: false, error: "Identity not found" };
+      }
+    }
+    throw error;
+  }
 
   await createAuditEvent({
     userId,
