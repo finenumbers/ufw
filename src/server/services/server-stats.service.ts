@@ -13,7 +13,7 @@ async function loadPortFindingCounts(serverIds: string[]): Promise<Map<string, n
 
   const scans = await db.portScan.findMany({
     where: { serverId: { in: serverIds }, status: "SUCCESS" },
-    orderBy: { startedAt: "desc" },
+    orderBy: [{ serverId: "asc" }, { startedAt: "desc" }],
     distinct: ["serverId"],
     select: {
       serverId: true,
@@ -51,7 +51,7 @@ async function loadRemoteRuleCounts(serverIds: string[]): Promise<Map<string, nu
 
   const snapshots = await db.serverSnapshot.findMany({
     where: { serverId: { in: serverIds } },
-    orderBy: { capturedAt: "desc" },
+    orderBy: [{ serverId: "asc" }, { capturedAt: "desc" }],
     distinct: ["serverId"],
     select: {
       serverId: true,

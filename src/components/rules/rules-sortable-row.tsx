@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { flexRender, type Row } from "@tanstack/react-table";
@@ -17,7 +18,7 @@ type SortableRuleRowProps = {
   showHandle?: boolean;
 };
 
-export function SortableRuleRow({
+export const SortableRuleRow = memo(function SortableRuleRow({
   row,
   rowClassName,
   dragDisabled = false,
@@ -81,4 +82,4 @@ export function SortableRuleRow({
       ))}
     </tr>
   );
-}
+});

@@ -7,6 +7,7 @@ type RulesGroupSectionProps = {
   serverId: string;
   rows: UnifiedRuleRow[];
   onChange: (rows: UnifiedRuleRow[]) => void;
+  initialInterfaceOptions?: string[];
   optionsRefreshKey?: number;
   total?: number;
   hasMore?: boolean;
@@ -18,6 +19,7 @@ export function RulesGroupSection({
   serverId,
   rows,
   onChange,
+  initialInterfaceOptions,
   optionsRefreshKey,
   total,
   hasMore,
@@ -29,6 +31,7 @@ export function RulesGroupSection({
       serverId={serverId}
       rows={rows}
       onChange={onChange}
+      initialInterfaceOptions={initialInterfaceOptions}
       optionsRefreshKey={optionsRefreshKey}
       total={total}
       hasMore={hasMore}

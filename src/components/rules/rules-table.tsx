@@ -22,7 +22,7 @@ import {
   useReactTable,
   type ColumnDef,
 } from "@tanstack/react-table";
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 
@@ -37,9 +37,9 @@ import {
 } from "@/lib/rules/column-filters";
 import { getRulesTableColumnClass } from "@/lib/rules/table-column-layout";
 import type { RuleCore, UnifiedRuleRow } from "@/types/rule";
-import { findOverlappingRowIds } from "@/lib/ufw/address-overlap";
+import { findOverlappingRowIds, type OverlapCandidateRow } from "@/lib/ufw/address-overlap";
 import { syncIpv6FlagWithAddresses } from "@/lib/ufw/commands";
-import { getDistinctRuleFieldValuesAction, getInterfaceOptionsAction } from "@/server/actions/rules";
+import { getRuleTableOptionsAction } from "@/server/actions/rules";
 import { useInfiniteScroll } from "@/lib/hooks/use-infinite-scroll";
 
 const tableFontClass = "text-[10px] leading-tight";
@@ -78,6 +78,7 @@ type RulesTableProps = {
   rows: UnifiedRuleRow[];
   onChange: (rows: UnifiedRuleRow[]) => void;
   readOnly?: boolean;
+  initialInterfaceOptions?: string[];
   optionsRefreshKey?: number;
   total?: number;
   hasMore?: boolean;
@@ -152,6 +153,7 @@ export function RulesTable({
   rows,
   onChange,
   readOnly = false,
+  initialInterfaceOptions = [],
   optionsRefreshKey = 0,
   total,
   hasMore = false,
@@ -164,13 +166,15 @@ export function RulesTable({
   const [nameHeaderFilter, setNameHeaderFilter] = useState("");
   const [groups, setGroups] = useState<string[]>([]);
   const [names, setNames] = useState<string[]>([]);
-  const [interfaces, setInterfaces] = useState<string[]>([]);
+  const [interfaces, setInterfaces] = useState<string[]>(initialInterfaceOptions);
 
   const rowsRef = useRef(rows);
-  rowsRef.current = rows;
-
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+
+  useLayoutEffect(() => {
+    rowsRef.current = rows;
+    onChangeRef.current = onChange;
+  }, [rows, onChange]);
 
   const hasFilters =
     globalFilter.length > 0 ||
@@ -179,7 +183,36 @@ export function RulesTable({
   const dragDisabled = readOnly || hasMore || hasFilters;
   const showDragHandle = !readOnly;
 
-  const overlappingIds = useMemo(() => findOverlappingRowIds(rows), [rows]);
+  const overlapKey = useMemo(
+    () =>
+      rows
+        .map(
+          (row) =>
+            `${row.clientRowId}\t${row.isDeleted ? 1 : 0}\t${row.core.direction ?? "IN"}\t${row.core.ipv6 ? 1 : 0}\t${row.core.fromAddress ?? ""}\t${row.core.toAddress ?? ""}`,
+        )
+        .join("\n"),
+    [rows],
+  );
+
+  const overlappingIds = useMemo(() => {
+    if (!overlapKey) {
+      return new Set<string>();
+    }
+    const candidates: OverlapCandidateRow[] = overlapKey.split("\n").map((line) => {
+      const [clientRowId, isDeleted, direction, ipv6, fromAddress, toAddress] = line.split("\t");
+      return {
+        clientRowId: clientRowId ?? "",
+        isDeleted: isDeleted === "1",
+        core: {
+          direction: (direction || "IN") as RuleCore["direction"],
+          ipv6: ipv6 === "1",
+          fromAddress: fromAddress || null,
+          toAddress: toAddress || null,
+        },
+      };
+    });
+    return findOverlappingRowIds(candidates);
+  }, [overlapKey]);
 
   const groupFilterOptions = useMemo(
     () => collectDistinctGroups(rows, nameHeaderFilter),
@@ -228,15 +261,15 @@ export function RulesTable({
     let cancelled = false;
     async function loadOptions() {
       try {
-        const [groupTags, nameTags, interfaceOptions] = await Promise.all([
-          getDistinctRuleFieldValuesAction(serverId, "GROUP"),
-          getDistinctRuleFieldValuesAction(serverId, "NAME"),
-          getInterfaceOptionsAction(serverId),
-        ]);
+        const result = await getRuleTableOptionsAction(serverId, {
+          includeInterfaces: optionsRefreshKey > 0,
+        });
         if (cancelled) return;
-        setGroups(groupTags.map((tag) => tag.value));
-        setNames(nameTags.map((tag) => tag.value));
-        setInterfaces(interfaceOptions);
+        setGroups(result.groups);
+        setNames(result.names);
+        if (result.interfaces) {
+          setInterfaces(result.interfaces);
+        }
       } catch {
         // ignore transient option fetch errors
       }
@@ -248,17 +281,14 @@ export function RulesTable({
   }, [serverId, optionsRefreshKey]);
 
   const interfaceOptions = useMemo(() => {
-    const options = new Set(interfaces);
+    const options = new Set([...initialInterfaceOptions, ...interfaces]);
     for (const row of rows) {
       if (row.core.interface) {
         options.add(row.core.interface);
       }
     }
     return [...options].sort((a, b) => a.localeCompare(b));
-  }, [interfaces, rows]);
-
-  const interfaceOptionsRef = useRef(interfaceOptions);
-  interfaceOptionsRef.current = interfaceOptions;
+  }, [initialInterfaceOptions, interfaces, rows]);
 
   const columns = useMemo<ColumnDef<UnifiedRuleRow>[]>(
     () => [
@@ -380,7 +410,7 @@ export function RulesTable({
               }
             >
               <option value="">{t("emDash")}</option>
-              {interfaceOptionsRef.current.map((value) => (
+              {interfaceOptions.map((value) => (
                 <option key={value} value={value}>
                   {value}
                 </option>
@@ -579,7 +609,7 @@ export function RulesTable({
           ),
       },
     ],
-    [readOnly, serverId, t],
+    [interfaceOptions, readOnly, serverId, t],
   );
 
   const table = useReactTable({

@@ -319,42 +319,57 @@ export async function syncDraftOriginStates(serverId: string, userId: string): P
   });
 }
 
-export async function getDistinctRuleFieldValues(
+export async function getDistinctRuleTableMetadata(
   serverId: string,
   userId: string,
-  kind: "GROUP" | "NAME",
-) {
-  const session = await db.draftSession.findFirst({
-    where: { serverId, userId, isActive: true },
-    include: { rules: { where: { isDeleted: false } } },
-  });
+): Promise<{ groups: string[]; names: string[] }> {
+  const rows = await db.$queryRaw<Array<{ kind: string; value: string }>>`
+    SELECT DISTINCT 'GROUP' AS kind, BTRIM(dr."group") AS value
+    FROM "draft_rule" dr
+    INNER JOIN "draft_session" ds ON ds."id" = dr."draftSessionId"
+    WHERE ds."serverId" = ${serverId}
+      AND ds."userId" = ${userId}
+      AND ds."isActive" = true
+      AND dr."isDeleted" = false
+      AND dr."group" IS NOT NULL
+      AND BTRIM(dr."group") <> ''
+    UNION
+    SELECT DISTINCT 'NAME' AS kind, BTRIM(dr."name") AS value
+    FROM "draft_rule" dr
+    INNER JOIN "draft_session" ds ON ds."id" = dr."draftSessionId"
+    WHERE ds."serverId" = ${serverId}
+      AND ds."userId" = ${userId}
+      AND ds."isActive" = true
+      AND dr."isDeleted" = false
+      AND dr."name" IS NOT NULL
+      AND BTRIM(dr."name") <> ''
+    UNION
+    SELECT DISTINCT 'GROUP' AS kind, BTRIM(rr."group") AS value
+    FROM "rule_record" rr
+    WHERE rr."serverId" = ${serverId}
+      AND rr."group" IS NOT NULL
+      AND BTRIM(rr."group") <> ''
+    UNION
+    SELECT DISTINCT 'NAME' AS kind, BTRIM(rr."name") AS value
+    FROM "rule_record" rr
+    WHERE rr."serverId" = ${serverId}
+      AND rr."name" IS NOT NULL
+      AND BTRIM(rr."name") <> ''
+  `;
 
-  const values = new Set<string>();
-
-  if (session) {
-    for (const rule of session.rules) {
-      const raw = kind === "GROUP" ? rule.group : rule.name;
-      if (raw?.trim()) {
-        values.add(raw.trim());
-      }
+  const groups: string[] = [];
+  const names: string[] = [];
+  for (const row of rows) {
+    if (row.kind === "GROUP") {
+      groups.push(row.value);
+    } else if (row.kind === "NAME") {
+      names.push(row.value);
     }
   }
 
-  const records = await db.ruleRecord.findMany({
-    where: { serverId },
-    select: { group: true, name: true },
-  });
-
-  for (const record of records) {
-    const raw = kind === "GROUP" ? record.group : record.name;
-    if (raw?.trim()) {
-      values.add(raw.trim());
-    }
-  }
-
-  return [...values]
-    .sort((a, b) => a.localeCompare(b))
-    .map((value) => ({ value }));
+  groups.sort((a, b) => a.localeCompare(b));
+  names.sort((a, b) => a.localeCompare(b));
+  return { groups, names };
 }
 
 export async function getDraftRules(serverId: string, userId: string) {

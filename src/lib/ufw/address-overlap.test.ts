@@ -105,3 +105,35 @@ test("findOverlappingRowIds ignores deleted rows", () => {
 
   assert.equal(findOverlappingRowIds(rows).size, 0);
 });
+
+test("findOverlappingRowIds compares fromAddress and toAddress separately", () => {
+  const rows = [
+    sampleRow("from-only", {
+      core: { direction: "IN", fromAddress: "10.0.0.1", toAddress: "any" },
+    }),
+    sampleRow("to-only", {
+      core: { direction: "IN", fromAddress: "any", toAddress: "10.0.0.1" },
+    }),
+  ];
+
+  assert.equal(findOverlappingRowIds(rows).size, 0);
+});
+
+test("findOverlappingRowIds supports 128-bit IPv6 CIDR overlap", () => {
+  const rows = [
+    sampleRow("v6-cidr", {
+      core: { ipv6: true, fromAddress: "2001:db8:abcd::/48", toAddress: "any" },
+    }),
+    sampleRow("v6-host", {
+      core: { ipv6: true, fromAddress: "2001:db8:abcd:1::42", toAddress: "any" },
+    }),
+    sampleRow("v6-other", {
+      core: { ipv6: true, fromAddress: "2001:db8:ffff::1", toAddress: "any" },
+    }),
+  ];
+
+  const overlapping = findOverlappingRowIds(rows);
+  assert.equal(overlapping.has("v6-cidr"), true);
+  assert.equal(overlapping.has("v6-host"), true);
+  assert.equal(overlapping.has("v6-other"), false);
+});

@@ -8,7 +8,7 @@ import type { UnifiedRuleRow } from "@/types/rule";
 import { getServerPath } from "@/lib/server-path";
 import { buildUnifiedRulesViewPage } from "@/server/services/rules-view.service";
 import { importRulesToDraft } from "@/server/services/import.service";
-import { getDistinctRuleFieldValues } from "@/server/services/draft.service";
+import { getDistinctRuleTableMetadata } from "@/server/services/draft.service";
 import { getSnapshotInterfaceOptions } from "@/server/services/snapshot.service";
 import {
   detectImportFormat,
@@ -31,17 +31,19 @@ export async function getRulesViewPageAction(
   return buildUnifiedRulesViewPage(serverId, userId, offset, TABLE_PAGE_SIZE);
 }
 
-export async function getDistinctRuleFieldValuesAction(
+export async function getRuleTableOptionsAction(
   serverId: string,
-  kind: "GROUP" | "NAME",
-) {
+  options?: { includeInterfaces?: boolean },
+): Promise<{ groups: string[]; names: string[]; interfaces?: string[] }> {
   const userId = await requireUserId();
-  return getDistinctRuleFieldValues(serverId, userId, kind);
-}
-
-export async function getInterfaceOptionsAction(serverId: string): Promise<string[]> {
-  await requireUserId();
-  return getSnapshotInterfaceOptions(serverId);
+  if (options?.includeInterfaces) {
+    const [metadata, interfaces] = await Promise.all([
+      getDistinctRuleTableMetadata(serverId, userId),
+      getSnapshotInterfaceOptions(serverId),
+    ]);
+    return { ...metadata, interfaces };
+  }
+  return getDistinctRuleTableMetadata(serverId, userId);
 }
 
 export async function importRulesAction(

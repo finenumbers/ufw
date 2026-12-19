@@ -56,6 +56,7 @@ type ServerDetailViewProps = {
   initialTotal: number;
   initialHasMore: boolean;
   initialNextOffset: number;
+  initialInterfaceOptions: string[];
   rulesAvailable: boolean;
   rulesUnavailableMessage: string;
   portScanEnabled: boolean;
@@ -78,6 +79,7 @@ export function ServerDetailView({
   initialTotal,
   initialHasMore,
   initialNextOffset,
+  initialInterfaceOptions,
   rulesAvailable,
   rulesUnavailableMessage,
   portScanEnabled,
@@ -323,6 +325,7 @@ export function ServerDetailView({
             serverId={server.id}
             rows={rows}
             onChange={handleRowsChange}
+            initialInterfaceOptions={initialInterfaceOptions}
             optionsRefreshKey={optionsRefreshKey}
             total={total}
             hasMore={hasMore}

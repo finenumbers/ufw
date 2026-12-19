@@ -13,7 +13,6 @@ import {
   detectionFromSnapshot,
   getLatestSnapshot,
 } from "@/server/services/snapshot.service";
-import { getServerInventoryStatsMap } from "@/server/services/server-stats.service";
 import type { UfwDetectionResult } from "@/types/ufw";
 
 const emptyUfwState: UfwDetectionResult = {
@@ -52,17 +51,18 @@ export default async function ServerDetailPage({ params }: PageProps) {
 
   const portScanEnabled = isPortScanEnabled();
 
-  const [rulesPage, inventoryStats, initialPortScan] = await Promise.all([
+  const [rulesPage, initialPortScan] = await Promise.all([
     userId
       ? getRulesViewPageAction(server.id, 0)
       : Promise.resolve({ rows: [], total: 0, hasMore: false, nextOffset: 0 }),
-    getServerInventoryStatsMap([server.id]),
     portScanEnabled ? getLatestPortScan(server.id) : Promise.resolve(null),
   ]);
 
-  const stats = inventoryStats.get(server.id);
   const rulesAvailable = ufwState.installed && ufwState.active;
-  const portFindingCount = stats?.portFindingCount ?? 0;
+  const portFindingCount =
+    initialPortScan?.status === "SUCCESS"
+      ? (initialPortScan.summary?.openCount ?? initialPortScan.findings.length)
+      : 0;
 
   return (
     <ServerDetailView
@@ -84,6 +84,7 @@ export default async function ServerDetailPage({ params }: PageProps) {
       initialTotal={rulesPage.total}
       initialHasMore={rulesPage.hasMore}
       initialNextOffset={rulesPage.nextOffset}
+      initialInterfaceOptions={ufwState.interfaces}
       rulesAvailable={rulesAvailable}
       rulesUnavailableMessage={t("rulesUnavailable")}
       portScanEnabled={portScanEnabled}
