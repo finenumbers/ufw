@@ -67,7 +67,7 @@ export function RulesImportExport({
       <Input
         ref={fileRef}
         type="file"
-        accept=".csv,.xlsx,.xls,.json"
+        accept=".csv,.xlsx,.json"
         className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0];

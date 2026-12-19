@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import * as XLSX from "xlsx";
+import { readSheet } from "read-excel-file/universal-single-thread";
 
 import {
   buildRulesExportFilename,
@@ -8,6 +8,7 @@ import {
   unifiedRowToImportRow,
   unifiedRowsToImportRows,
 } from "@/lib/exports/rules-export.helpers";
+import { detectImportFormat } from "@/lib/imports/normalize-import";
 import { parseXlsxRules } from "@/lib/imports/xlsx";
 import { RULES_FILE_COLUMNS } from "@/lib/rules/file-columns";
 import type { UnifiedRuleRow } from "@/types/rule";
@@ -74,9 +75,8 @@ test("unifiedRowsToImportRows skips deleted rows and preserves order", () => {
 
 test("exportRulesToXlsxBuffer uses table column order", async () => {
   const buffer = await exportRulesToXlsxBuffer([sampleRow()]);
-  const workbook = XLSX.read(buffer, { type: "array" });
-  const sheet = workbook.Sheets[workbook.SheetNames[0]!]!;
-  const headerRow = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1 })[0];
+  const rows = await readSheet(buffer, 1);
+  const headerRow = rows[0];
 
   assert.deepEqual(headerRow, [...RULES_FILE_COLUMNS]);
 });
@@ -127,4 +127,12 @@ test("buildRulesExportFilename uses ISO date", () => {
     buildRulesExportFilename(new Date("2026-06-23T12:00:00.000Z")),
     "ufw-rules-2026-06-23.xlsx",
   );
+});
+
+test("detectImportFormat accepts .xlsx and rejects legacy .xls", () => {
+  assert.equal(detectImportFormat("rules.xlsx"), "xlsx");
+  assert.equal(detectImportFormat("rules.XLSX"), "xlsx");
+  assert.equal(detectImportFormat("rules.xls"), null);
+  assert.equal(detectImportFormat("rules.csv"), "csv");
+  assert.equal(detectImportFormat("rules.json"), "json");
 });

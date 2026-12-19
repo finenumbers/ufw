@@ -3,29 +3,55 @@ import { normalizeImportRow } from "@/lib/imports/normalize-row";
 import type { ImportRuleRow } from "@/lib/validations/import";
 
 export async function parseXlsxRules(content: ArrayBuffer): Promise<ImportRuleRow[]> {
-  const XLSX = await import("xlsx");
-  const workbook = XLSX.read(content, { type: "array" });
-  const sheetName = workbook.SheetNames[0];
-  if (!sheetName) {
-    throw new Error("XLSX file has no sheets");
+  const { readSheet, SheetNotFoundError } = await import(
+    "read-excel-file/universal-single-thread"
+  );
+
+  let sheetRows: unknown[][];
+  try {
+    sheetRows = await readSheet(content, 1);
+  } catch (error) {
+    if (error instanceof SheetNotFoundError) {
+      throw new Error("XLSX file has no sheets");
+    }
+    throw error;
   }
 
-  const sheet = workbook.Sheets[sheetName];
-  const ref = sheet["!ref"];
-  if (ref) {
-    const range = XLSX.utils.decode_range(ref);
-    const rowCount = range.e.r - range.s.r + 1;
-    assertImportRowCount(rowCount);
+  if (sheetRows.length === 0) {
+    return [];
   }
 
-  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
-    range: 0,
-    blankrows: false,
-  });
+  const dataRowCount = Math.max(0, sheetRows.length - 1);
+  assertImportRowCount(dataRowCount);
 
-  if (rows.length > MAX_IMPORT_ROWS) {
-    assertImportRowCount(rows.length);
+  const headerRow = sheetRows[0] ?? [];
+  const headers = headerRow.map((cell) =>
+    cell === null || cell === undefined ? "" : String(cell).trim(),
+  );
+
+  const objects: Record<string, unknown>[] = [];
+  for (const row of sheetRows.slice(1)) {
+    const record: Record<string, unknown> = {};
+    let hasValue = false;
+
+    for (let i = 0; i < headers.length; i += 1) {
+      const key = headers[i];
+      const value = row[i];
+      if (!key || value === null || value === undefined || value === "") {
+        continue;
+      }
+      record[key] = value;
+      hasValue = true;
+    }
+
+    if (hasValue) {
+      objects.push(record);
+    }
   }
 
-  return rows.map((row) => normalizeImportRow(row));
+  if (objects.length > MAX_IMPORT_ROWS) {
+    assertImportRowCount(objects.length);
+  }
+
+  return objects.map((row) => normalizeImportRow(row));
 }

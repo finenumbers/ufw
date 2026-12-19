@@ -46,9 +46,10 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-hook-form": "^7.57.0",
+    "read-excel-file": "^9.3.29",
     "ssh2": "^1.16.0",
     "tailwind-merge": "^3.3.0",
-    "xlsx": "^0.18.5",
+    "write-excel-file": "^4.1.20",
     "zod": "^3.25.51"
   },
   "devDependencies": {

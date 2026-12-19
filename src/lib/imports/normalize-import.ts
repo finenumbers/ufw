@@ -30,7 +30,7 @@ export async function parseImportFile(
 export function detectImportFormat(filename: string): ImportFormat | null {
   const lower = filename.toLowerCase();
   if (lower.endsWith(".csv")) return "csv";
-  if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) return "xlsx";
+  if (lower.endsWith(".xlsx")) return "xlsx";
   if (lower.endsWith(".json")) return "json";
   return null;
 }

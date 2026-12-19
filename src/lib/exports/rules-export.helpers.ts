@@ -53,13 +53,15 @@ function importRowToSheetRow(row: ImportRuleRow): Record<RulesFileColumn, string
 }
 
 export async function exportRulesToXlsxBuffer(rows: UnifiedRuleRow[]): Promise<ArrayBuffer> {
-  const XLSX = await import("xlsx");
+  const { default: writeXlsxFile } = await import("write-excel-file/universal-single-thread");
   const sheetRows = unifiedRowsToImportRows(rows).map(importRowToSheetRow);
-  const worksheet = XLSX.utils.json_to_sheet(sheetRows, { header: [...RULES_FILE_COLUMNS] });
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, "Rules");
 
-  return XLSX.write(workbook, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
+  const headerRow = [...RULES_FILE_COLUMNS];
+  const dataRows = sheetRows.map((row) =>
+    RULES_FILE_COLUMNS.map((column) => row[column] ?? null),
+  );
+
+  return writeXlsxFile([headerRow, ...dataRows], { sheet: "Rules" }).toArrayBuffer();
 }
 
 export function buildRulesExportFilename(date = new Date()): string {
