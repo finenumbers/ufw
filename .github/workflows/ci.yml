@@ -68,6 +68,10 @@ jobs:
           docker compose up -d --wait
           curl -sf --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8088/api/health
 
+      - name: Print Docker stack logs on failure
+        if: failure()
+        run: docker compose logs --tail=200
+
       - name: Stop Docker stack
         if: always()
         run: docker compose down -v

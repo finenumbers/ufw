@@ -21,7 +21,7 @@ if [ -x /usr/local/bin/amneziawg-go ]; then
   chown root:nodejs /run/awg
   chmod 0750 /run/awg
 
-  AWG_SOCKET_GID="$(id -g nodejs)"
+  AWG_SOCKET_GID="$(id -g nextjs)"
   AWG_DB_IPS="$(node -e '
     const dns = require("node:dns").promises;
     (async () => {

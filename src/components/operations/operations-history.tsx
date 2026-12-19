@@ -101,16 +101,16 @@ export function OperationsHistory({
   const [logsTotal, setLogsTotal] = useState(initialLogsTotal);
   const [logsExhausted, setLogsExhausted] = useState(false);
   const [logsLoading, setLogsLoading] = useState(false);
+  const [logsPage, setLogsPage] = useState(1);
   const logsLoadingRef = useRef(false);
-  const logsPageRef = useRef(1);
   const logsHasMore = !logsExhausted && logs.length < logsTotal;
 
   const [audits, setAudits] = useState(initialAudits);
   const [auditsTotal, setAuditsTotal] = useState(initialAuditsTotal);
   const [auditsExhausted, setAuditsExhausted] = useState(false);
   const [auditsLoading, setAuditsLoading] = useState(false);
+  const [auditsPage, setAuditsPage] = useState(1);
   const auditsLoadingRef = useRef(false);
-  const auditsPageRef = useRef(1);
   const auditsHasMore = !auditsExhausted && audits.length < auditsTotal;
 
   const [prevLogsProps, setPrevLogsProps] = useState({ initialLogs, initialLogsTotal });
@@ -122,7 +122,7 @@ export function OperationsHistory({
     setLogs(initialLogs);
     setLogsTotal(initialLogsTotal);
     setLogsExhausted(false);
-    logsPageRef.current = 1;
+    setLogsPage(1);
   }
 
   const [prevAuditsProps, setPrevAuditsProps] = useState({ initialAudits, initialAuditsTotal });
@@ -134,7 +134,7 @@ export function OperationsHistory({
     setAudits(initialAudits);
     setAuditsTotal(initialAuditsTotal);
     setAuditsExhausted(false);
-    auditsPageRef.current = 1;
+    setAuditsPage(1);
   }
 
   const loadMoreLogs = useCallback(async () => {
@@ -145,14 +145,14 @@ export function OperationsHistory({
     logsLoadingRef.current = true;
     setLogsLoading(true);
     try {
-      const nextPage = Math.max(logsPageRef.current + 1, Math.floor(logs.length / TABLE_PAGE_SIZE) + 1);
+      const nextPage = Math.max(logsPage + 1, Math.floor(logs.length / TABLE_PAGE_SIZE) + 1);
       const result = await getOperationLogsPageAction(nextPage);
       setLogsTotal(result.total);
       if (result.items.length === 0) {
         setLogsExhausted(true);
         return;
       }
-      logsPageRef.current = nextPage;
+      setLogsPage(nextPage);
       setLogs((previous) => appendUniqueById(previous, result.items));
     } catch {
       // keep existing items on transient failure
@@ -160,7 +160,7 @@ export function OperationsHistory({
       logsLoadingRef.current = false;
       setLogsLoading(false);
     }
-  }, [logs.length, logsHasMore]);
+  }, [logs.length, logsHasMore, logsPage]);
 
   const loadMoreAudits = useCallback(async () => {
     if (auditsLoadingRef.current || !auditsHasMore) {
@@ -171,7 +171,7 @@ export function OperationsHistory({
     setAuditsLoading(true);
     try {
       const nextPage = Math.max(
-        auditsPageRef.current + 1,
+        auditsPage + 1,
         Math.floor(audits.length / TABLE_PAGE_SIZE) + 1,
       );
       const result = await getAuditEventsPageAction(nextPage);
@@ -180,7 +180,7 @@ export function OperationsHistory({
         setAuditsExhausted(true);
         return;
       }
-      auditsPageRef.current = nextPage;
+      setAuditsPage(nextPage);
       setAudits((previous) => appendUniqueById(previous, result.items));
     } catch {
       // keep existing items on transient failure
@@ -188,7 +188,7 @@ export function OperationsHistory({
       auditsLoadingRef.current = false;
       setAuditsLoading(false);
     }
-  }, [audits.length, auditsHasMore]);
+  }, [audits.length, auditsHasMore, auditsPage]);
 
   return (
     <>

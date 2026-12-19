@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -41,18 +41,17 @@ export function ApplyPreviewDialog({
   const [loading, setLoading] = useState(false);
   const [resyncLoading, setResyncLoading] = useState(false);
   const { message: error, showFailure, setMessage: setError, clearMessage } = useActionFailureState();
-  const [needsResync, setNeedsResync] = useState(false);
-
-  useEffect(() => {
-    clearMessage();
-    setNeedsResync(false);
-  }, [sessionId, clearMessage]);
+  const [errorSessionId, setErrorSessionId] = useState<string | null>(null);
+  const [resyncSessionId, setResyncSessionId] = useState<string | null>(null);
+  const visibleError = sessionId !== null && errorSessionId === sessionId ? error : null;
+  const needsResync = sessionId !== null && resyncSessionId === sessionId;
 
   async function handleConfirm() {
     if (!sessionId || loading) return;
     setLoading(true);
     clearMessage();
-    setNeedsResync(false);
+    setErrorSessionId(null);
+    setResyncSessionId(null);
     onOpenChange(false);
     notifyOperationStarted(serverId);
 
@@ -64,7 +63,8 @@ export function ApplyPreviewDialog({
         } else {
           setError(result.error ?? t("failed"));
         }
-        setNeedsResync(Boolean(result.needsResync));
+        setErrorSessionId(sessionId);
+        setResyncSessionId(result.needsResync ? sessionId : null);
         onOpenChange(true);
         return;
       }
@@ -72,6 +72,7 @@ export function ApplyPreviewDialog({
       await onCompleted();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("failed"));
+      setErrorSessionId(sessionId);
       onOpenChange(true);
     } finally {
       notifyOperationEnded(serverId);
@@ -83,20 +84,23 @@ export function ApplyPreviewDialog({
     if (resyncLoading) return;
     setResyncLoading(true);
     clearMessage();
+    setErrorSessionId(null);
     notifyOperationStarted(serverId);
 
     try {
       const result = await syncRemoteRulesAction(serverId);
       if (!result.success) {
         showFailure(result, tc);
+        setErrorSessionId(sessionId);
         return;
       }
 
-      setNeedsResync(false);
+      setResyncSessionId(null);
       onOpenChange(false);
       await onCompleted();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("failed"));
+      setErrorSessionId(sessionId);
     } finally {
       notifyOperationEnded(serverId);
       setResyncLoading(false);
@@ -110,7 +114,8 @@ export function ApplyPreviewDialog({
         if (!loading && !resyncLoading) {
           if (!nextOpen) {
             clearMessage();
-            setNeedsResync(false);
+            setErrorSessionId(null);
+            setResyncSessionId(null);
           }
           onOpenChange(nextOpen);
         }
@@ -129,7 +134,7 @@ export function ApplyPreviewDialog({
             {summary.dbSync ? <p>{t("dbSync")}</p> : null}
           </div>
         )}
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {visibleError && <p className="text-sm text-destructive">{visibleError}</p>}
         {needsResync && (
           <div className="space-y-3">
             <p className="text-sm text-amber-700 dark:text-amber-400">{t("partialResync")}</p>
