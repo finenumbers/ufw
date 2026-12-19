@@ -85,24 +85,28 @@ export function IdentityForm(props: IdentityFormProps) {
     setLoading(true);
     setError(null);
 
-    const result =
-      props.mode === "create"
-        ? await createIdentityAction(values as IdentityCreateInput)
-        : await updateIdentityAction(props.identityId, values as IdentityUpdateInput);
+    try {
+      const result =
+        props.mode === "create"
+          ? await createIdentityAction(values as IdentityCreateInput)
+          : await updateIdentityAction(props.identityId, values as IdentityUpdateInput);
 
-    setLoading(false);
+      if (!result.success) {
+        setError(result.error);
+        return;
+      }
 
-    if (!result.success) {
-      setError(result.error);
-      return;
+      if (props.mode === "create" && "id" in result) {
+        router.push(`/identities/${result.id}/edit`);
+      } else {
+        router.push("/identities");
+      }
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save identity");
+    } finally {
+      setLoading(false);
     }
-
-    if (props.mode === "create" && "id" in result) {
-      router.push(`/identities/${result.id}/edit`);
-    } else {
-      router.push("/identities");
-    }
-    router.refresh();
   }
 
   async function onSubmit(values: IdentityCreateInput) {
@@ -122,10 +126,16 @@ export function IdentityForm(props: IdentityFormProps) {
           <div className="space-y-2">
             <Label htmlFor="name">{t("name")}</Label>
             <Input id="name" {...form.register("name")} />
+            {form.formState.errors.name?.message ? (
+              <p className="text-xs text-destructive">{form.formState.errors.name.message}</p>
+            ) : null}
           </div>
           <div className="space-y-2">
             <Label htmlFor="username">{t("username")}</Label>
             <Input id="username" {...form.register("username")} />
+            {form.formState.errors.username?.message ? (
+              <p className="text-xs text-destructive">{form.formState.errors.username.message}</p>
+            ) : null}
           </div>
         </div>
 
@@ -171,6 +181,9 @@ export function IdentityForm(props: IdentityFormProps) {
               placeholder={isEdit ? t("passwordPlaceholderEdit") : undefined}
               {...form.register("password")}
             />
+            {form.formState.errors.password?.message ? (
+              <p className="text-xs text-destructive">{form.formState.errors.password.message}</p>
+            ) : null}
             {isEdit ? (
               <p className="text-xs text-muted-foreground">{t("secretFieldEditHint")}</p>
             ) : null}
@@ -187,6 +200,11 @@ export function IdentityForm(props: IdentityFormProps) {
                 placeholder={isEdit ? t("privateKeyPlaceholderEdit") : undefined}
                 {...form.register("privateKey")}
               />
+              {form.formState.errors.privateKey?.message ? (
+                <p className="text-xs text-destructive">
+                  {form.formState.errors.privateKey.message}
+                </p>
+              ) : null}
               {isEdit ? (
                 <p className="text-xs text-muted-foreground">{t("secretFieldEditHint")}</p>
               ) : null}
@@ -200,6 +218,11 @@ export function IdentityForm(props: IdentityFormProps) {
                   placeholder={isEdit ? t("passphrasePlaceholderEdit") : undefined}
                   {...form.register("passphrase")}
                 />
+                {form.formState.errors.passphrase?.message ? (
+                  <p className="text-xs text-destructive">
+                    {form.formState.errors.passphrase.message}
+                  </p>
+                ) : null}
                 {isEdit ? (
                   <p className="text-xs text-muted-foreground">{t("secretFieldEditHint")}</p>
                 ) : null}

@@ -211,7 +211,10 @@
       "export": "Exportieren",
       "importDuplicatesSkipped": "{count} doppelte Regel(n) beim Import übersprungen.",
       "importAddressOverlapDetected": "{count} Regel(n) mit überlappenden Adressen nach dem Import erkannt.",
-      "hint": "Nicht gespeicherte Änderungen gehen bei «Status aktualisieren» verloren. Schreiben in die lokale Datenbank und UFW nur über <highlight>Regeln speichern</highlight> mit Bestätigung."
+      "hint": "Nicht gespeicherte Änderungen gehen bei «Status aktualisieren» verloren. Schreiben in die lokale Datenbank und UFW nur über <highlight>Regeln speichern</highlight> mit Bestätigung.",
+      "importDiscardTitle": "Ungespeicherte Regeländerungen verwerfen?",
+      "importDiscardDescription": "Der Import einer Datei ersetzt die aktuellen ungespeicherten Änderungen in der Tabelle.",
+      "confirmImportDiscard": "Trotzdem importieren"
     },
     "applyDialog": {
       "title": "UFW-Regeländerungen bestätigen",
@@ -265,7 +268,8 @@
       "yes": "ja",
       "no": "nein",
       "emDash": "—",
-      "moveRule": "Regel verschieben"
+      "moveRule": "Regel verschieben",
+      "loadAllToReorder": "Nach unten scrollen, um alle Regeln vor dem Umsortieren zu laden"
     }
   },
   "operationsPage": {
@@ -440,6 +444,7 @@
       "orphanConfirmTitle": "Diese Route löschen",
       "orphanConfirmBody": "{ip} wird von awg0 entfernt. Kein Knoten im Bestand nutzt sie.",
       "routeKept": "Der Knoten hat den Tunnel verlassen. Die Adresse bleibt für einen anderen Knoten geroutet."
-    }
+    },
+    "fileTooLarge": "Konfigurationsdatei ist zu groß (maximal 64 KB)."
   }
 }

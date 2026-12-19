@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 
 import { notifyOperationEnded, notifyOperationStarted } from "@/lib/operations/events";
 import { syncRemoteRulesAction } from "@/server/actions/servers";
@@ -12,7 +11,6 @@ type ServerInitialSyncProps = {
 };
 
 export function ServerInitialSync({ serverId, needsSync }: ServerInitialSyncProps) {
-  const router = useRouter();
   const startedRef = useRef(false);
   const [syncError, setSyncError] = useState<string | null>(null);
 
@@ -26,14 +24,15 @@ export function ServerInitialSync({ serverId, needsSync }: ServerInitialSyncProp
       .then((result) => {
         if (!result.success) {
           setSyncError("error" in result ? result.error : "Sync failed");
-          return;
         }
-        router.refresh();
+      })
+      .catch((error) => {
+        setSyncError(error instanceof Error ? error.message : "Sync failed");
       })
       .finally(() => {
         notifyOperationEnded(serverId);
       });
-  }, [needsSync, serverId, router]);
+  }, [needsSync, serverId]);
 
   if (!syncError) {
     return null;

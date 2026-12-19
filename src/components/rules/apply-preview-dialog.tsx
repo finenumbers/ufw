@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -43,6 +43,11 @@ export function ApplyPreviewDialog({
   const { message: error, showFailure, setMessage: setError, clearMessage } = useActionFailureState();
   const [needsResync, setNeedsResync] = useState(false);
 
+  useEffect(() => {
+    clearMessage();
+    setNeedsResync(false);
+  }, [sessionId, clearMessage]);
+
   async function handleConfirm() {
     if (!sessionId || loading) return;
     setLoading(true);
@@ -65,6 +70,9 @@ export function ApplyPreviewDialog({
       }
 
       await onCompleted();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("failed"));
+      onOpenChange(true);
     } finally {
       notifyOperationEnded(serverId);
       setLoading(false);
@@ -87,6 +95,8 @@ export function ApplyPreviewDialog({
       setNeedsResync(false);
       onOpenChange(false);
       await onCompleted();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("failed"));
     } finally {
       notifyOperationEnded(serverId);
       setResyncLoading(false);
@@ -98,6 +108,10 @@ export function ApplyPreviewDialog({
       open={open}
       onOpenChange={(nextOpen) => {
         if (!loading && !resyncLoading) {
+          if (!nextOpen) {
+            clearMessage();
+            setNeedsResync(false);
+          }
           onOpenChange(nextOpen);
         }
       }}
@@ -132,7 +146,10 @@ export function ApplyPreviewDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={loading || resyncLoading}>{tc("cancel")}</AlertDialogCancel>
           <AlertDialogAction
-            onClick={handleConfirm}
+            onClick={(event) => {
+              event.preventDefault();
+              void handleConfirm();
+            }}
             disabled={loading || resyncLoading || !sessionId}
           >
             {loading ? t("applying") : t("apply")}

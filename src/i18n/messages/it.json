@@ -211,7 +211,10 @@
       "export": "Esporta",
       "importDuplicatesSkipped": "Saltate {count} regola/e duplicata/e durante l'importazione.",
       "importAddressOverlapDetected": "Rilevate {count} regola/e con indirizzi sovrapposti dopo l'importazione.",
-      "hint": "Le modifiche non salvate vengono scartate con «Aggiorna stato». Scrittura nel database locale e UFW solo tramite <highlight>Salva regole</highlight> con conferma."
+      "hint": "Le modifiche non salvate vengono scartate con «Aggiorna stato». Scrittura nel database locale e UFW solo tramite <highlight>Salva regole</highlight> con conferma.",
+      "importDiscardTitle": "Scartare le modifiche alle regole non salvate?",
+      "importDiscardDescription": "L’importazione di un file sostituirà le modifiche non salvate nella tabella.",
+      "confirmImportDiscard": "Importa comunque"
     },
     "applyDialog": {
       "title": "Conferma modifiche regole UFW",
@@ -265,7 +268,8 @@
       "yes": "sì",
       "no": "no",
       "emDash": "—",
-      "moveRule": "Sposta regola"
+      "moveRule": "Sposta regola",
+      "loadAllToReorder": "Scorri verso il basso per caricare tutte le regole prima di riordinarle"
     }
   },
   "operationsPage": {
@@ -440,6 +444,7 @@
       "orphanConfirmTitle": "Elimina questa rotta",
       "orphanConfirmBody": "{ip} sarà tolta da awg0. Nessun nodo dell'inventario la usa.",
       "routeKept": "Il nodo ha lasciato il tunnel. L'indirizzo resta instradato per un altro nodo."
-    }
+    },
+    "fileTooLarge": "Il file di configurazione è troppo grande (massimo 64 KB)."
   }
 }

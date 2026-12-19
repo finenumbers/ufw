@@ -21,9 +21,10 @@ export function isTerminalBannerStatus(status: string | undefined): boolean {
 export function shouldNotifyOperationEnded(
   previousStatus: string | undefined,
   current: ActiveOperation | null,
+  lastNotifiedEndedId?: string | null,
 ): boolean {
   if (current && isTerminalBannerStatus(current.status)) {
-    return true;
+    return current.id !== lastNotifiedEndedId;
   }
 
   return isActiveOperationStatus(previousStatus) && current === null;
@@ -44,11 +45,16 @@ export function shouldContinueGracePoll(
   graceStartedAtMs: number,
   current: ActiveOperation | null,
   nowMs: number = Date.now(),
+  preStartOperationId?: string | null,
 ): boolean {
   if (shouldContinueBannerPoll(current)) {
     return false;
   }
-  if (current && isTerminalBannerStatus(current.status)) {
+  if (
+    current &&
+    isTerminalBannerStatus(current.status) &&
+    current.id !== preStartOperationId
+  ) {
     return false;
   }
   return isWithinOperationStartGracePeriod(graceStartedAtMs, nowMs);

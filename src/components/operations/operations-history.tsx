@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +40,18 @@ type OperationsHistoryProps = {
 
 function formatTime(value: string | Date) {
   return new Date(value).toLocaleString();
+}
+
+function appendUniqueById<T extends { id: string }>(previous: T[], incoming: T[]): T[] {
+  const seen = new Set(previous.map((item) => item.id));
+  const merged = [...previous];
+  for (const item of incoming) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
 }
 
 function InfiniteScrollSentinel({
@@ -86,12 +98,20 @@ export function OperationsHistory({
     to(key as never, values as never);
 
   const [logs, setLogs] = useState(initialLogs);
+  const [logsTotal, setLogsTotal] = useState(initialLogsTotal);
+  const [logsExhausted, setLogsExhausted] = useState(false);
   const [logsLoading, setLogsLoading] = useState(false);
-  const logsHasMore = logs.length < initialLogsTotal;
+  const logsLoadingRef = useRef(false);
+  const logsPageRef = useRef(1);
+  const logsHasMore = !logsExhausted && logs.length < logsTotal;
 
   const [audits, setAudits] = useState(initialAudits);
+  const [auditsTotal, setAuditsTotal] = useState(initialAuditsTotal);
+  const [auditsExhausted, setAuditsExhausted] = useState(false);
   const [auditsLoading, setAuditsLoading] = useState(false);
-  const auditsHasMore = audits.length < initialAuditsTotal;
+  const auditsLoadingRef = useRef(false);
+  const auditsPageRef = useRef(1);
+  const auditsHasMore = !auditsExhausted && audits.length < auditsTotal;
 
   const [prevLogsProps, setPrevLogsProps] = useState({ initialLogs, initialLogsTotal });
   if (
@@ -100,6 +120,9 @@ export function OperationsHistory({
   ) {
     setPrevLogsProps({ initialLogs, initialLogsTotal });
     setLogs(initialLogs);
+    setLogsTotal(initialLogsTotal);
+    setLogsExhausted(false);
+    logsPageRef.current = 1;
   }
 
   const [prevAuditsProps, setPrevAuditsProps] = useState({ initialAudits, initialAuditsTotal });
@@ -109,37 +132,63 @@ export function OperationsHistory({
   ) {
     setPrevAuditsProps({ initialAudits, initialAuditsTotal });
     setAudits(initialAudits);
+    setAuditsTotal(initialAuditsTotal);
+    setAuditsExhausted(false);
+    auditsPageRef.current = 1;
   }
 
   const loadMoreLogs = useCallback(async () => {
-    if (logsLoading || !logsHasMore) {
+    if (logsLoadingRef.current || !logsHasMore) {
       return;
     }
 
+    logsLoadingRef.current = true;
     setLogsLoading(true);
     try {
-      const nextPage = Math.floor(logs.length / TABLE_PAGE_SIZE) + 1;
+      const nextPage = Math.max(logsPageRef.current + 1, Math.floor(logs.length / TABLE_PAGE_SIZE) + 1);
       const result = await getOperationLogsPageAction(nextPage);
-      setLogs((previous) => [...previous, ...result.items]);
+      setLogsTotal(result.total);
+      if (result.items.length === 0) {
+        setLogsExhausted(true);
+        return;
+      }
+      logsPageRef.current = nextPage;
+      setLogs((previous) => appendUniqueById(previous, result.items));
+    } catch {
+      // keep existing items on transient failure
     } finally {
+      logsLoadingRef.current = false;
       setLogsLoading(false);
     }
-  }, [logs.length, logsHasMore, logsLoading]);
+  }, [logs.length, logsHasMore]);
 
   const loadMoreAudits = useCallback(async () => {
-    if (auditsLoading || !auditsHasMore) {
+    if (auditsLoadingRef.current || !auditsHasMore) {
       return;
     }
 
+    auditsLoadingRef.current = true;
     setAuditsLoading(true);
     try {
-      const nextPage = Math.floor(audits.length / TABLE_PAGE_SIZE) + 1;
+      const nextPage = Math.max(
+        auditsPageRef.current + 1,
+        Math.floor(audits.length / TABLE_PAGE_SIZE) + 1,
+      );
       const result = await getAuditEventsPageAction(nextPage);
-      setAudits((previous) => [...previous, ...result.items]);
+      setAuditsTotal(result.total);
+      if (result.items.length === 0) {
+        setAuditsExhausted(true);
+        return;
+      }
+      auditsPageRef.current = nextPage;
+      setAudits((previous) => appendUniqueById(previous, result.items));
+    } catch {
+      // keep existing items on transient failure
     } finally {
+      auditsLoadingRef.current = false;
       setAuditsLoading(false);
     }
-  }, [audits.length, auditsHasMore, auditsLoading]);
+  }, [audits.length, auditsHasMore]);
 
   return (
     <>
@@ -158,7 +207,9 @@ export function OperationsHistory({
             <tbody>
               {logs.map((item) => (
                 <tr key={item.id} className="border-t">
-                  <td className="px-3 py-2">{formatTime(item.createdAt)}</td>
+                  <td className="px-3 py-2" suppressHydrationWarning>
+                    {formatTime(item.createdAt)}
+                  </td>
                   <td className="px-3 py-2">
                     {to(`types.${operationTypeToKey(item.type)}` as never)}
                   </td>
@@ -213,7 +264,9 @@ export function OperationsHistory({
             <tbody>
               {audits.map((item) => (
                 <tr key={item.id} className="border-t">
-                  <td className="px-3 py-2">{formatTime(item.createdAt)}</td>
+                  <td className="px-3 py-2" suppressHydrationWarning>
+                    {formatTime(item.createdAt)}
+                  </td>
                   <td className="px-3 py-2">{item.action}</td>
                   <td className="px-3 py-2">{item.user?.email ?? tc("dash")}</td>
                   <td className="px-3 py-2">

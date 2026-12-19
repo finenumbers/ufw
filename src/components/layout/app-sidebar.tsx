@@ -10,6 +10,7 @@ import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ServerReachabilityBadge } from "@/components/layout/server-reachability-badge";
 import { useServerReachability } from "@/components/layout/reachability-provider";
 import { awgStatusTone, emptyAwgStatus } from "@/components/amneziawg/awg-settings";
+import { AWG_CHANGED_EVENT, dispatchAwgStatus } from "@/lib/awg/events";
 import type { AwgPublicStatus } from "@/server/services/awg.service";
 import { Button } from "@/components/ui/button";
 import { signOut } from "@/lib/auth-client";
@@ -64,20 +65,77 @@ export function AppSidebar({ servers }: AppSidebarProps) {
   const [awg, setAwg] = useState<AwgPublicStatus>(emptyAwgStatus);
 
   useEffect(() => {
-    let cancelled = false;
-    const load = () => {
-      void fetch("/api/amneziawg/status")
-        .then((response) => (response.ok ? response.json() : null))
-        .then((body: AwgPublicStatus | null) => {
-          if (!cancelled && body) setAwg(body);
-        })
-        .catch(() => undefined);
+    let active = true;
+    let unauthorized = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let running = false;
+
+    const clearTimer = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
     };
-    load();
-    const timer = setInterval(load, 5000);
+
+    const schedule = (delayMs: number) => {
+      if (!active || unauthorized || document.visibilityState === "hidden") {
+        return;
+      }
+      clearTimer();
+      timer = setTimeout(() => {
+        void load();
+      }, delayMs);
+    };
+
+    const load = async () => {
+      if (!active || unauthorized || running || document.visibilityState === "hidden") {
+        return;
+      }
+      running = true;
+      try {
+        const response = await fetch("/api/amneziawg/status", { cache: "no-store" });
+        if (!active) return;
+        if (response.status === 401) {
+          unauthorized = true;
+          clearTimer();
+          return;
+        }
+        if (response.ok) {
+          const body = (await response.json()) as AwgPublicStatus | null;
+          if (active && body) {
+            setAwg(body);
+            dispatchAwgStatus(body);
+          }
+        }
+      } catch {
+        // ignore transient network error
+      } finally {
+        running = false;
+        schedule(5000);
+      }
+    };
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void load();
+      } else {
+        clearTimer();
+      }
+    };
+
+    const onChanged = () => {
+      void load();
+    };
+
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(AWG_CHANGED_EVENT, onChanged);
+    void load();
+
     return () => {
-      cancelled = true;
-      clearInterval(timer);
+      active = false;
+      clearTimer();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(AWG_CHANGED_EVENT, onChanged);
     };
   }, []);
 

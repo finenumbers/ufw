@@ -211,7 +211,10 @@
       "export": "Exporter",
       "importDuplicatesSkipped": "{count} règle(s) en double ignorée(s) lors de l'import.",
       "importAddressOverlapDetected": "{count} règle(s) avec adresses qui se chevauchent détectée(s) après l'import.",
-      "hint": "Les modifications non enregistrées sont annulées lors de « Actualiser le statut ». L'écriture dans la base locale et UFW se fait uniquement via <highlight>Enregistrer les règles</highlight> avec confirmation."
+      "hint": "Les modifications non enregistrées sont annulées lors de « Actualiser le statut ». L'écriture dans la base locale et UFW se fait uniquement via <highlight>Enregistrer les règles</highlight> avec confirmation.",
+      "importDiscardTitle": "Ignorer les modifications non enregistrées ?",
+      "importDiscardDescription": "L’importation d’un fichier remplacera les modifications non enregistrées dans le tableau.",
+      "confirmImportDiscard": "Importer quand même"
     },
     "applyDialog": {
       "title": "Confirmer les modifications de règles UFW",
@@ -265,7 +268,8 @@
       "yes": "oui",
       "no": "non",
       "emDash": "—",
-      "moveRule": "Déplacer la règle"
+      "moveRule": "Déplacer la règle",
+      "loadAllToReorder": "Faites défiler vers le bas pour charger toutes les règles avant de les réorganiser"
     }
   },
   "operationsPage": {
@@ -440,6 +444,7 @@
       "orphanConfirmTitle": "Supprimer cette route",
       "orphanConfirmBody": "{ip} sera retirée de awg0. Aucun nœud de l'inventaire ne l'utilise.",
       "routeKept": "Le nœud a quitté le tunnel. L'adresse reste routée pour un autre nœud."
-    }
+    },
+    "fileTooLarge": "Le fichier de configuration est trop volumineux (64 Ko maximum)."
   }
 }

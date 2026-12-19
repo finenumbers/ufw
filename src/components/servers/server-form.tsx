@@ -60,8 +60,8 @@ export function ServerForm({
       host: "",
       port: 22,
       identityId: identities[0]?.id ?? "",
-      useAwg: false,
       ...defaultValues,
+      useAwg: awgConfigured ? Boolean(defaultValues?.useAwg) : false,
     },
   });
   const useAwg = form.watch("useAwg");
@@ -72,12 +72,17 @@ export function ServerForm({
     setLoading(true);
     setError(null);
 
+    const normalizedValues: ServerInput = {
+      ...values,
+      useAwg: awgConfigured ? Boolean(values.useAwg) : false,
+    };
+
     try {
       const result =
         mode === "create"
-          ? await createServerAction(values)
+          ? await createServerAction(normalizedValues)
           : serverId
-            ? await updateServerAction(serverId, values)
+            ? await updateServerAction(serverId, normalizedValues)
             : { success: false as const, error: t("missingServerId") };
 
       if (!result.success) {
@@ -115,14 +120,23 @@ export function ServerForm({
         <div className="space-y-2">
           <Label htmlFor="name">{t("name")}</Label>
           <Input id="name" className="w-full" {...form.register("name")} />
+          {form.formState.errors.name?.message ? (
+            <p className="text-xs text-destructive">{form.formState.errors.name.message}</p>
+          ) : null}
         </div>
         <div className="space-y-2">
           <Label htmlFor="host">{t("host")}</Label>
           <Input id="host" className="w-full" {...form.register("host")} />
+          {form.formState.errors.host?.message ? (
+            <p className="text-xs text-destructive">{form.formState.errors.host.message}</p>
+          ) : null}
         </div>
         <div className="space-y-2">
           <Label htmlFor="port">{t("port")}</Label>
           <Input id="port" type="number" className="w-full" {...form.register("port")} />
+          {form.formState.errors.port?.message ? (
+            <p className="text-xs text-destructive">{form.formState.errors.port.message}</p>
+          ) : null}
         </div>
       </div>
 
@@ -130,7 +144,7 @@ export function ServerForm({
         <Label>{t("identity")}</Label>
         <Select
           value={identityId}
-          onValueChange={(value) => form.setValue("identityId", value)}
+          onValueChange={(value) => form.setValue("identityId", value, { shouldValidate: true })}
         >
           <SelectTrigger className="w-full">
             <SelectValue placeholder={t("selectIdentity")} />
@@ -143,6 +157,9 @@ export function ServerForm({
             ))}
           </SelectContent>
         </Select>
+        {form.formState.errors.identityId?.message ? (
+          <p className="text-xs text-destructive">{form.formState.errors.identityId.message}</p>
+        ) : null}
       </div>
 
       <label className="flex items-start gap-3 rounded-md border px-3 py-3 text-sm">

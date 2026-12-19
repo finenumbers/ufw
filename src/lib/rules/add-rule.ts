@@ -1,13 +1,16 @@
 import { generateId } from "@/lib/utils";
 import type { UnifiedRuleRow } from "@/types/rule";
 
-export function appendEmptyRule(rows: UnifiedRuleRow[]): UnifiedRuleRow[] {
+export function appendEmptyRule(rows: UnifiedRuleRow[], total?: number): UnifiedRuleRow[] {
+  const maxLoadedSortOrder = rows.reduce((max, row) => Math.max(max, row.sortOrder), -1);
+  const nextSortOrder = Math.max(total ?? 0, maxLoadedSortOrder + 1);
+
   return [
     ...rows,
     {
       clientRowId: generateId(),
       fingerprint: "",
-      sortOrder: rows.length,
+      sortOrder: nextSortOrder,
       core: {
         action: "ALLOW",
         direction: "IN",

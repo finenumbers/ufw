@@ -34,18 +34,23 @@ export function OperationsClearHistoryButton({
     setLoading(true);
     setError(null);
 
-    const result = await clearOperationsHistoryAction();
-    setLoading(false);
+    try {
+      const result = await clearOperationsHistoryAction();
 
-    if (!result.success) {
-      setError(
-        result.error === "RUNNING_OPERATION" ? t("clearHistoryBlocked") : result.error,
-      );
-      return;
+      if (!result.success) {
+        setError(
+          result.error === "RUNNING_OPERATION" ? t("clearHistoryBlocked") : result.error,
+        );
+        return;
+      }
+
+      setOpen(false);
+      onCleared?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to clear history");
+    } finally {
+      setLoading(false);
     }
-
-    setOpen(false);
-    onCleared?.();
   }
 
   return (

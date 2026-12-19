@@ -80,3 +80,18 @@ test("shouldNotifyGracePeriodExpired fires only after grace without active op", 
   assert.equal(shouldNotifyGracePeriodExpired(startedAt, null, true, afterExpiry), false);
   assert.equal(shouldNotifyGracePeriodExpired(startedAt, runningOperation, false, afterExpiry), false);
 });
+
+test("shouldNotifyOperationEnded suppresses duplicate notifications for same terminal id", () => {
+  const doneOp = { ...runningOperation, status: "SUCCESS" as const };
+  assert.equal(shouldNotifyOperationEnded("RUNNING", doneOp, null), true);
+  assert.equal(shouldNotifyOperationEnded("SUCCESS", doneOp, doneOp.id), false);
+});
+
+test("shouldContinueGracePoll keeps waiting when API still shows previous terminal operation", () => {
+  const startedAt = 5_000;
+  const previousDone = { ...runningOperation, id: "op-old", status: "SUCCESS" as const };
+  const newerDone = { ...runningOperation, id: "op-new", status: "SUCCESS" as const };
+
+  assert.equal(shouldContinueGracePoll(startedAt, previousDone, startedAt + 500, "op-old"), true);
+  assert.equal(shouldContinueGracePoll(startedAt, newerDone, startedAt + 500, "op-old"), false);
+});

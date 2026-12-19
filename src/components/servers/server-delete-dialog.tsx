@@ -42,17 +42,22 @@ export function ServerDeleteDialog({
     setLoading(true);
     setError(null);
 
-    const result = await deleteServerAction(serverId);
-    setLoading(false);
+    try {
+      const result = await deleteServerAction(serverId);
 
-    if (!result.success) {
-      setError(result.error);
-      return;
+      if (!result.success) {
+        setError(result.error);
+        return;
+      }
+
+      setOpen(false);
+      router.push(redirectTo);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete server");
+    } finally {
+      setLoading(false);
     }
-
-    setOpen(false);
-    router.push(redirectTo);
-    router.refresh();
   }
 
   return (

@@ -76,7 +76,9 @@ export function ServersConfigToolbar() {
       anchor.href = url;
       anchor.download = filename;
       anchor.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => {
+        URL.revokeObjectURL(url);
+      }, 1000);
       setNotice(t("configExportWarning"));
       setExportOpen(false);
       setExportPassword("");
@@ -92,21 +94,27 @@ export function ServersConfigToolbar() {
     setError(null);
     setNotice(null);
 
-    const formData = new FormData();
-    formData.append("file", file);
-    const result = await previewImportServersConfigAction(formData);
-    setLoading(false);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const result = await previewImportServersConfigAction(formData);
 
-    if (!result.success) {
-      setError(result.error);
+      if (!result.success) {
+        setError(result.error);
+        pendingFileRef.current = null;
+        return;
+      }
+
+      pendingFileRef.current = file;
+      setPreviewDiff(result.diff);
+      setImportPassword("");
+      setPreviewOpen(true);
+    } catch {
+      setError(t("configImportFailed"));
       pendingFileRef.current = null;
-      return;
+    } finally {
+      setLoading(false);
     }
-
-    pendingFileRef.current = file;
-    setPreviewDiff(result.diff);
-    setImportPassword("");
-    setPreviewOpen(true);
   }
 
   async function handleImportConfirm() {
@@ -118,22 +126,27 @@ export function ServersConfigToolbar() {
     setLoading(true);
     setError(null);
 
-    const formData = new FormData();
-    formData.append("file", file);
-    const result = await importServersConfigAction(formData, importPassword);
-    setLoading(false);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const result = await importServersConfigAction(formData, importPassword);
 
-    if (!result.success) {
-      setError(result.error ?? t("configImportFailed"));
-      return;
+      if (!result.success) {
+        setError(result.error ?? t("configImportFailed"));
+        return;
+      }
+
+      pendingFileRef.current = null;
+      setPreviewDiff(null);
+      setImportPassword("");
+      setPreviewOpen(false);
+      setNotice(t("configImportSuccess"));
+      router.refresh();
+    } catch {
+      setError(t("configImportFailed"));
+    } finally {
+      setLoading(false);
     }
-
-    pendingFileRef.current = null;
-    setPreviewDiff(null);
-    setImportPassword("");
-    setPreviewOpen(false);
-    setNotice(t("configImportSuccess"));
-    router.refresh();
   }
 
   return (
@@ -194,6 +207,8 @@ export function ServersConfigToolbar() {
               autoComplete="current-password"
             />
           </div>
+
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
           <AlertDialogFooter>
             <AlertDialogCancel disabled={loading}>{tc("cancel")}</AlertDialogCancel>
@@ -259,10 +274,15 @@ export function ServersConfigToolbar() {
             />
           </div>
 
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+
           <AlertDialogFooter>
             <AlertDialogCancel disabled={loading}>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => void handleImportConfirm()}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleImportConfirm();
+              }}
               disabled={loading || importPassword.length === 0}
             >
               {t("configImportConfirm")}

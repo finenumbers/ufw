@@ -10,7 +10,7 @@ type UseActiveOperationPollOptions<T extends { status: string }> = {
   serverId: string;
   targetId: string | null | undefined;
   active: boolean;
-  operationTypes: string[];
+  operationTypes: readonly string[];
   poll: (targetId: string) => Promise<T | null>;
 };
 

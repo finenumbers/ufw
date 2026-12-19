@@ -32,15 +32,20 @@ export function SetupForm() {
   async function onSubmit(values: SetupInput) {
     setLoading(true);
     setError(null);
-    const result = await completeSetupAction(values);
-    setLoading(false);
+    try {
+      const result = await completeSetupAction(values);
 
-    if (!result.success) {
-      setError(result.error);
-      return;
+      if (!result.success) {
+        setError(result.error);
+        return;
+      }
+
+      router.push("/login");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Setup failed");
+    } finally {
+      setLoading(false);
     }
-
-    router.push("/login");
   }
 
   return (

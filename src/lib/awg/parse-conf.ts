@@ -1,11 +1,10 @@
-import { awgDestinationBlockReason, isIpv4 } from "@/lib/awg/policy";
+import { AWG_CONF_MAX_BYTES, awgDestinationBlockReason, isIpv4 } from "@/lib/awg/policy";
 import {
   isNonCanonicalIpv4Like,
   isValidHostnameSyntax,
   parseIpv6ToBigInt,
 } from "@/lib/validations/ssh-host";
 
-export const AWG_CONF_MAX_BYTES = 64 * 1024;
 export const DEFAULT_AWG_MTU = 1280;
 export const DEFAULT_AWG_KEEPALIVE = 25;
 

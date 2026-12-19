@@ -37,7 +37,6 @@ const PortScanPanel = dynamic(
   { ssr: false },
 );
 
-
 type ServerDetailViewProps = {
   server: {
     id: string;
@@ -47,6 +46,7 @@ type ServerDetailViewProps = {
     username: string;
   };
   editHref: string;
+  snapshotId: string | null;
   ufwState: UfwDetectionResult;
   needsSync: boolean;
   sshHostKeyVerified: boolean;
@@ -68,6 +68,7 @@ function sortRows(rows: UnifiedRuleRow[]): UnifiedRuleRow[] {
 export function ServerDetailView({
   server,
   editHref,
+  snapshotId,
   ufwState,
   needsSync,
   sshHostKeyVerified,
@@ -96,20 +97,51 @@ export function ServerDetailView({
 
   const loadingMoreRef = useRef(false);
   const rowsRef = useRef(rows);
+  const nextOffsetRef = useRef(nextOffset);
   const rowsDirtyRef = useRef(false);
-  const operationActiveRef = useRef(false);
+  const operationActiveCountRef = useRef(0);
 
   useEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
 
   useEffect(() => {
-    function handleOperationStarted() {
-      operationActiveRef.current = true;
+    nextOffsetRef.current = nextOffset;
+  }, [nextOffset]);
+
+  useEffect(() => {
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      if (!rowsDirtyRef.current) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
     }
 
-    function handleOperationEnded() {
-      operationActiveRef.current = false;
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, []);
+
+  useEffect(() => {
+    function matchesCurrentServer(event: Event): boolean {
+      const detail = (event as CustomEvent<{ serverId?: string }>).detail;
+      return !detail?.serverId || detail.serverId === server.id;
+    }
+
+    function handleOperationStarted(event: Event) {
+      if (!matchesCurrentServer(event)) {
+        return;
+      }
+      operationActiveCountRef.current += 1;
+    }
+
+    function handleOperationEnded(event: Event) {
+      if (!matchesCurrentServer(event)) {
+        return;
+      }
+      operationActiveCountRef.current = Math.max(0, operationActiveCountRef.current - 1);
       router.refresh();
     }
 
@@ -119,17 +151,22 @@ export function ServerDetailView({
       window.removeEventListener(OPERATION_STARTED_EVENT, handleOperationStarted);
       window.removeEventListener(OPERATION_ENDED_EVENT, handleOperationEnded);
     };
-  }, [router]);
+  }, [router, server.id]);
 
   useEffect(() => {
-    if (operationActiveRef.current) {
+    if (operationActiveCountRef.current > 0) {
       return;
     }
     setPortFindingCount(initialPortFindingCount);
   }, [initialPortFindingCount]);
 
   useEffect(() => {
-    if (rowsDirtyRef.current || operationActiveRef.current || loadingMoreRef.current) {
+    if (
+      rowsDirtyRef.current ||
+      operationActiveCountRef.current > 0 ||
+      loadingMoreRef.current ||
+      nextOffsetRef.current > initialNextOffset
+    ) {
       return;
     }
     setRows(sortRows(initialRows));
@@ -164,7 +201,22 @@ export function ServerDetailView({
     setLoadingMore(true);
     try {
       const page = await getRulesViewPageAction(server.id, nextOffset);
-      setRows((previous) => sortRows([...previous, ...page.rows]));
+      setRows((previous) => {
+        const existingIds = new Set(previous.map((row) => row.clientRowId));
+        const pendingLocal = previous.filter((row) => row.isPendingSave);
+        const persisted = previous.filter((row) => !row.isPendingSave);
+        const incoming = page.rows.filter((row) => !existingIds.has(row.clientRowId));
+        const combinedPersisted = sortRows([...persisted, ...incoming]);
+        const baseSort = Math.max(
+          page.total,
+          combinedPersisted.reduce((max, row) => Math.max(max, row.sortOrder), -1) + 1,
+        );
+        const shiftedPending = pendingLocal.map((row, index) => ({
+          ...row,
+          sortOrder: baseSort + index,
+        }));
+        return [...combinedPersisted, ...shiftedPending];
+      });
       setTotal(page.total);
       setHasMore(page.hasMore);
       setNextOffset(page.nextOffset);
@@ -179,15 +231,17 @@ export function ServerDetailView({
       return rowsRef.current;
     }
 
-    const result = [...rowsRef.current];
-    const loadedIds = new Set(result.map((row) => row.clientRowId));
+    const current = rowsRef.current;
+    const pendingLocal = current.filter((row) => row.isPendingSave);
+    const persisted = current.filter((row) => !row.isPendingSave);
+    const loadedIds = new Set(current.map((row) => row.clientRowId));
     let offset = nextOffset;
 
     while (true) {
       const page = await getRulesViewPageAction(server.id, offset);
       for (const row of page.rows) {
         if (!loadedIds.has(row.clientRowId)) {
-          result.push(row);
+          persisted.push(row);
           loadedIds.add(row.clientRowId);
         }
       }
@@ -197,13 +251,16 @@ export function ServerDetailView({
       offset = page.nextOffset;
     }
 
-    return sortRows(result);
+    const ordered = [...sortRows(persisted), ...pendingLocal];
+    return ordered.map((row, index) => ({
+      ...row,
+      sortOrder: index,
+    }));
   }, [server.id, nextOffset, hasMore]);
 
   const handlePortScanUpdated = useCallback((scan: PortScanView) => {
     setPortFindingCount(scan.summary?.openCount ?? scan.findings.length);
   }, []);
-
 
   return (
     <div className="space-y-6">
@@ -221,6 +278,7 @@ export function ServerDetailView({
                 serverId={server.id}
                 rows={rows}
                 resolveAllRows={resolveAllRows}
+                hasUnsavedEdits={() => rowsDirtyRef.current}
                 onImportSuccess={refreshRules}
                 onStatusChange={({ error, notice }) => {
                   setImportError(error);
@@ -243,8 +301,9 @@ export function ServerDetailView({
       {needsSync ? <ServerInitialSync serverId={server.id} needsSync={needsSync} /> : null}
       <UfwDashboard
         serverId={server.id}
+        snapshotId={snapshotId}
         initialState={ufwState}
-        rulesTotal={total}
+        rulesTotal={Math.max(total, rows.length)}
         portFindingCount={portFindingCount}
         sshHostKeyVerified={sshHostKeyVerified}
         hasUnsavedEdits={() => rowsDirtyRef.current}
@@ -283,7 +342,6 @@ export function ServerDetailView({
           onScanUpdated={handlePortScanUpdated}
         />
       ) : null}
-
     </div>
   );
 }

@@ -12,7 +12,6 @@ import { resolveServerForRoute } from "@/server/services/server.service";
 import {
   detectionFromSnapshot,
   getLatestSnapshot,
-  persistSnapshotInterfaceOptions,
 } from "@/server/services/snapshot.service";
 import { getServerInventoryStatsMap } from "@/server/services/server-stats.service";
 import type { UfwDetectionResult } from "@/types/ufw";
@@ -51,16 +50,6 @@ export default async function ServerDetailPage({ params }: PageProps) {
 
   const needsSync = serverNeedsInitialSync(Boolean(userId), Boolean(latestSnapshot));
 
-  if (
-    ufwState.installed &&
-    ufwState.active &&
-    latestSnapshot &&
-    ufwState.interfaces.length > 0 &&
-    !needsSync
-  ) {
-    await persistSnapshotInterfaceOptions(server.id, ufwState.interfaces, latestSnapshot);
-  }
-
   const portScanEnabled = isPortScanEnabled();
 
   const [rulesPage, inventoryStats, initialPortScan] = await Promise.all([
@@ -85,6 +74,7 @@ export default async function ServerDetailPage({ params }: PageProps) {
         username: server.identity.username,
       }}
       editHref={getServerPath(server.id, "/edit")}
+      snapshotId={latestSnapshot?.id ?? null}
       ufwState={ufwState}
       needsSync={needsSync}
       sshHostKeyVerified={server.sshHostKeyVerified}

@@ -211,7 +211,10 @@
       "export": "Export",
       "importDuplicatesSkipped": "Skipped {count} duplicate rule(s) during import.",
       "importAddressOverlapDetected": "{count} rule(s) with overlapping addresses detected after import.",
-      "hint": "Unsaved table edits are discarded when you refresh status. Save to the local database and remote UFW only via <highlight>Save Rules</highlight> with confirmation."
+      "hint": "Unsaved table edits are discarded when you refresh status. Save to the local database and remote UFW only via <highlight>Save Rules</highlight> with confirmation.",
+      "importDiscardTitle": "Discard unsaved rule edits?",
+      "importDiscardDescription": "Importing a file will replace the current unsaved changes in the table.",
+      "confirmImportDiscard": "Import anyway"
     },
     "applyDialog": {
       "title": "Confirm UFW rule changes",
@@ -265,7 +268,8 @@
       "deleteRule": "Delete rule",
       "loadingMore": "Loading more...",
       "scrollForMore": "Scroll down for more",
-      "loadedCount": "Showing {loaded} of {total} rules"
+      "loadedCount": "Showing {loaded} of {total} rules",
+      "loadAllToReorder": "Scroll down to load all rules before reordering"
     }
   },
   "operationsPage": {
@@ -440,6 +444,7 @@
       "orphanConfirmTitle": "Delete this route",
       "orphanConfirmBody": "{ip} will be removed from awg0. No inventory node uses it.",
       "routeKept": "The node left the tunnel. The address is still routed for another node."
-    }
+    },
+    "fileTooLarge": "Config file is too large (maximum 64 KB)."
   }
 }

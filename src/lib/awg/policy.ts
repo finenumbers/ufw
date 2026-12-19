@@ -5,6 +5,7 @@ import {
 } from "@/lib/validations/ssh-host";
 
 export const AWG_INTERFACE = "awg0";
+export const AWG_CONF_MAX_BYTES = 64 * 1024;
 
 /** Thrown when an AWG destination is rejected by static/routing policy (distinct from transient DNS errors). */
 export class AwgPolicyError extends Error {

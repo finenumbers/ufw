@@ -172,11 +172,11 @@ export function RulesTable({
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  const dragDisabled =
-    readOnly ||
+  const hasFilters =
     globalFilter.length > 0 ||
     groupHeaderFilter.trim().length > 0 ||
     nameHeaderFilter.trim().length > 0;
+  const dragDisabled = readOnly || hasMore || hasFilters;
   const showDragHandle = !readOnly;
 
   const overlappingIds = useMemo(() => findOverlappingRowIds(rows), [rows]);
@@ -218,23 +218,33 @@ export function RulesTable({
   );
 
   function handleDragEnd(event: DragEndEvent) {
+    if (dragDisabled) return;
     const { active, over } = event;
     if (!over || active.id === over.id) return;
     onChange(reorderRows(rows, String(active.id), String(over.id)));
   }
 
   useEffect(() => {
+    let cancelled = false;
     async function loadOptions() {
-      const [groupTags, nameTags, interfaceOptions] = await Promise.all([
-        getDistinctRuleFieldValuesAction(serverId, "GROUP"),
-        getDistinctRuleFieldValuesAction(serverId, "NAME"),
-        getInterfaceOptionsAction(serverId),
-      ]);
-      setGroups(groupTags.map((tag) => tag.value));
-      setNames(nameTags.map((tag) => tag.value));
-      setInterfaces(interfaceOptions);
+      try {
+        const [groupTags, nameTags, interfaceOptions] = await Promise.all([
+          getDistinctRuleFieldValuesAction(serverId, "GROUP"),
+          getDistinctRuleFieldValuesAction(serverId, "NAME"),
+          getInterfaceOptionsAction(serverId),
+        ]);
+        if (cancelled) return;
+        setGroups(groupTags.map((tag) => tag.value));
+        setNames(nameTags.map((tag) => tag.value));
+        setInterfaces(interfaceOptions);
+      } catch {
+        // ignore transient option fetch errors
+      }
     }
     void loadOptions();
+    return () => {
+      cancelled = true;
+    };
   }, [serverId, optionsRefreshKey]);
 
   const interfaceOptions = useMemo(() => {
@@ -392,10 +402,19 @@ export function RulesTable({
               onChange={(e) =>
                 onChangeRef.current(
                   updateCore(rowsRef.current, row.original.clientRowId, {
-                    fromAddress: emptyToNull(e.target.value) ?? "any",
+                    fromAddress: emptyToNull(e.target.value),
                   }),
                 )
               }
+              onBlur={(e) => {
+                if (!e.target.value.trim()) {
+                  onChangeRef.current(
+                    updateCore(rowsRef.current, row.original.clientRowId, {
+                      fromAddress: "any",
+                    }),
+                  );
+                }
+              }}
             />
           ),
       },
@@ -433,10 +452,19 @@ export function RulesTable({
               onChange={(e) =>
                 onChangeRef.current(
                   updateCore(rowsRef.current, row.original.clientRowId, {
-                    toAddress: emptyToNull(e.target.value) ?? "any",
+                    toAddress: emptyToNull(e.target.value),
                   }),
                 )
               }
+              onBlur={(e) => {
+                if (!e.target.value.trim()) {
+                  onChangeRef.current(
+                    updateCore(rowsRef.current, row.original.clientRowId, {
+                      toAddress: "any",
+                    }),
+                  );
+                }
+              }}
             />
           ),
       },
@@ -636,7 +664,7 @@ export function RulesTable({
         </span>
         {showDragHandle && dragDisabled ? (
           <span className="text-muted-foreground/80">
-            {t("clearFiltersToReorder")}
+            {hasMore ? t("loadAllToReorder") : t("clearFiltersToReorder")}
           </span>
         ) : null}
         {total != null && total > rows.length ? (
@@ -644,90 +672,90 @@ export function RulesTable({
         ) : null}
       </div>
       <div className="overflow-x-auto rounded-md border">
-        <table className={cn("w-full min-w-[1200px]", tableFontClass)}>
-          <thead className="bg-muted/50">
-            {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id}>
-                {showDragHandle ? (
-                  <th
-                    className="w-6 px-1 py-1 text-center align-middle font-medium"
-                    aria-label={t("orderColumn")}
-                  />
-                ) : null}
-                {headerGroup.headers.map((header) => (
-                  <th key={header.id} className={cn(
-                    "whitespace-nowrap px-2 py-1 text-center align-middle font-medium",
-                    getRulesTableColumnClass(header.column.id),
-                  )}>
-                    {header.column.id === "group" ? (
-                      <RulesColumnHeaderFilter
-                        label={t("colGroup")}
-                        value={groupHeaderFilter}
-                        options={groupFilterOptions}
-                        onChange={setGroupHeaderFilter}
-                        allLabel={t("filterAll")}
-                        noMatchesLabel={t("filterNoMatches")}
-                        filterAria={t("filterColumn", { label: t("colGroup") })}
-                        clearFilterAria={t("filterClear", { label: t("colGroup") })}
-                        showOptionsAria={t("filterShowOptions", { label: t("colGroup") })}
-                        optionsAria={t("filterOptions", { label: t("colGroup") })}
-                      />
-                    ) : header.column.id === "name" ? (
-                      <RulesColumnHeaderFilter
-                        label={t("colName")}
-                        value={nameHeaderFilter}
-                        options={nameFilterOptions}
-                        onChange={setNameHeaderFilter}
-                        allLabel={t("filterAll")}
-                        noMatchesLabel={t("filterNoMatches")}
-                        filterAria={t("filterColumn", { label: t("colName") })}
-                        clearFilterAria={t("filterClear", { label: t("colName") })}
-                        showOptionsAria={t("filterShowOptions", { label: t("colName") })}
-                        optionsAria={t("filterOptions", { label: t("colName") })}
-                      />
-                    ) : header.isPlaceholder ? null : (
-                      flexRender(header.column.columnDef.header, header.getContext())
-                    )}
-                  </th>
-                ))}
-              </tr>
-            ))}
-          </thead>
-          <tbody>
-            {table.getRowModel().rows.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={columns.length + (showDragHandle ? 1 : 0)}
-                  className="px-3 py-6 text-center text-muted-foreground"
-                >
-                  {t("noRulesFound")}
-                </td>
-              </tr>
-            ) : readOnly ? (
-              table.getRowModel().rows.map((row) => (
-                <tr
-                  key={row.id}
-                  className={cn("border-t", getRuleRowClassName(row.original, overlappingIds))}
-                >
-                  {row.getVisibleCells().map((cell) => (
-                    <td
-                      key={cell.id}
-                      className={cn(
-                        "bg-transparent px-2 py-0.5 align-middle",
-                        getRulesTableColumnClass(cell.column.id),
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragEnd={handleDragEnd}
+        >
+          <table className={cn("w-full min-w-[1200px]", tableFontClass)}>
+            <thead className="bg-muted/50">
+              {table.getHeaderGroups().map((headerGroup) => (
+                <tr key={headerGroup.id}>
+                  {showDragHandle ? (
+                    <th
+                      className="w-6 px-1 py-1 text-center align-middle font-medium"
+                      aria-label={t("orderColumn")}
+                    />
+                  ) : null}
+                  {headerGroup.headers.map((header) => (
+                    <th key={header.id} className={cn(
+                      "whitespace-nowrap px-2 py-1 text-center align-middle font-medium",
+                      getRulesTableColumnClass(header.column.id),
+                    )}>
+                      {header.column.id === "group" ? (
+                        <RulesColumnHeaderFilter
+                          label={t("colGroup")}
+                          value={groupHeaderFilter}
+                          options={groupFilterOptions}
+                          onChange={setGroupHeaderFilter}
+                          allLabel={t("filterAll")}
+                          noMatchesLabel={t("filterNoMatches")}
+                          filterAria={t("filterColumn", { label: t("colGroup") })}
+                          clearFilterAria={t("filterClear", { label: t("colGroup") })}
+                          showOptionsAria={t("filterShowOptions", { label: t("colGroup") })}
+                          optionsAria={t("filterOptions", { label: t("colGroup") })}
+                        />
+                      ) : header.column.id === "name" ? (
+                        <RulesColumnHeaderFilter
+                          label={t("colName")}
+                          value={nameHeaderFilter}
+                          options={nameFilterOptions}
+                          onChange={setNameHeaderFilter}
+                          allLabel={t("filterAll")}
+                          noMatchesLabel={t("filterNoMatches")}
+                          filterAria={t("filterColumn", { label: t("colName") })}
+                          clearFilterAria={t("filterClear", { label: t("colName") })}
+                          showOptionsAria={t("filterShowOptions", { label: t("colName") })}
+                          optionsAria={t("filterOptions", { label: t("colName") })}
+                        />
+                      ) : header.isPlaceholder ? null : (
+                        flexRender(header.column.columnDef.header, header.getContext())
                       )}
-                    >
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </td>
+                    </th>
                   ))}
                 </tr>
-              ))
-            ) : (
-              <DndContext
-                sensors={sensors}
-                collisionDetection={closestCenter}
-                onDragEnd={handleDragEnd}
-              >
+              ))}
+            </thead>
+            <tbody>
+              {table.getRowModel().rows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={columns.length + (showDragHandle ? 1 : 0)}
+                    className="px-3 py-6 text-center text-muted-foreground"
+                  >
+                    {t("noRulesFound")}
+                  </td>
+                </tr>
+              ) : readOnly ? (
+                table.getRowModel().rows.map((row) => (
+                  <tr
+                    key={row.id}
+                    className={cn("border-t", getRuleRowClassName(row.original, overlappingIds))}
+                  >
+                    {row.getVisibleCells().map((cell) => (
+                      <td
+                        key={cell.id}
+                        className={cn(
+                          "bg-transparent px-2 py-0.5 align-middle",
+                          getRulesTableColumnClass(cell.column.id),
+                        )}
+                      >
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              ) : (
                 <SortableContext
                   items={table.getRowModel().rows.map((row) => row.original.clientRowId)}
                   strategy={verticalListSortingStrategy}
@@ -742,20 +770,20 @@ export function RulesTable({
                     />
                   ))}
                 </SortableContext>
-              </DndContext>
-            )}
-            {hasMore ? (
-              <tr ref={sentinelRef}>
-                <td
-                  colSpan={columnCount}
-                  className="border-t px-3 py-3 text-center text-muted-foreground"
-                >
-                  {loadingMore ? t("loadingMore") : t("scrollForMore")}
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
+              )}
+              {hasMore ? (
+                <tr ref={sentinelRef}>
+                  <td
+                    colSpan={columnCount}
+                    className="border-t px-3 py-3 text-center text-muted-foreground"
+                  >
+                    {loadingMore ? t("loadingMore") : t("scrollForMore")}
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </DndContext>
       </div>
     </div>
   );

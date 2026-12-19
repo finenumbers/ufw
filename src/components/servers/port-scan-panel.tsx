@@ -34,7 +34,7 @@ export function PortScanPanel({
   const tCommon = useTranslations("common");
   const [scan, setScan] = useState<PortScanView | null>(initialScan);
   const [loading, setLoading] = useState(false);
-  const { message: error, showFailure, clearMessage } = useActionFailureState();
+  const { message: error, showFailure, setMessage: setError, clearMessage } = useActionFailureState();
   const loadedLatestRef = useRef(false);
   const lastStartTokenRef = useRef(0);
 
@@ -44,14 +44,16 @@ export function PortScanPanel({
     }
 
     loadedLatestRef.current = true;
-    void getLatestPortScanForServerAction(serverId).then((latest) => {
-      if (latest) {
-        setScan(latest);
-        if (latest.status === "SUCCESS") {
-          onScanUpdated?.(latest);
+    void getLatestPortScanForServerAction(serverId)
+      .then((latest) => {
+        if (latest) {
+          setScan(latest);
+          if (latest.status === "SUCCESS") {
+            onScanUpdated?.(latest);
+          }
         }
-      }
-    });
+      })
+      .catch(() => undefined);
   }, [initialScan, onScanUpdated, serverId]);
 
   const [prevInitialScan, setPrevInitialScan] = useState(initialScan);
@@ -102,11 +104,13 @@ export function PortScanPanel({
     [notifyScanUpdate, serverId],
   );
 
+  const isScanActive = scan?.status === "RUNNING" || scan?.status === "PENDING";
+
   useActiveOperationPoll({
     serverId,
     targetId: scan?.id,
-    active: scan?.status === "RUNNING" || scan?.status === "PENDING",
-    operationTypes: [...PORT_SCAN_OPERATION_TYPES],
+    active: isScanActive,
+    operationTypes: PORT_SCAN_OPERATION_TYPES,
     poll: pollScan,
   });
 
@@ -114,22 +118,39 @@ export function PortScanPanel({
     setLoading(true);
     clearMessage();
 
-    const result = await startPortScanAction(serverId);
-    if (!result.success) {
-      setLoading(false);
-      showFailure(result, tCommon);
-      return;
-    }
+    try {
+      const result = await startPortScanAction(serverId);
+      if (!result.success) {
+        showFailure(result, tCommon);
+        return;
+      }
 
-    notifyOperationStarted(serverId);
-    setScan((previous) =>
-      previous
-        ? { ...previous, id: result.scanId, status: "PENDING" }
-        : null,
-    );
-    await pollScan(result.scanId);
-    setLoading(false);
-  }, [clearMessage, pollScan, serverId, showFailure, tCommon]);
+      notifyOperationStarted(serverId);
+      setScan((previous) =>
+        previous
+          ? { ...previous, id: result.scanId, status: "PENDING", errorMessage: null }
+          : {
+              id: result.scanId,
+              serverId,
+              status: "PENDING",
+              perspective: "EXTERNAL",
+              targetHost: "",
+              targetIp: null,
+              profile: "FULL",
+              summary: null,
+              errorMessage: null,
+              startedAt: new Date().toISOString(),
+              completedAt: null,
+              findings: [],
+            },
+      );
+      await pollScan(result.scanId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Port scan failed to start");
+    } finally {
+      setLoading(false);
+    }
+  }, [clearMessage, pollScan, serverId, setError, showFailure, tCommon]);
 
   useEffect(() => {
     if (startToken <= 0 || startToken === lastStartTokenRef.current) {
@@ -139,6 +160,8 @@ export function PortScanPanel({
     lastStartTokenRef.current = startToken;
     void startScan();
   }, [startToken, startScan, serverId]);
+
+  const scanning = loading || isScanActive;
 
   return (
     <div className="space-y-4">
@@ -152,7 +175,7 @@ export function PortScanPanel({
         ) : null}
       </div>
 
-      {loading ? <p className="text-sm text-muted-foreground">{t("scanning")}</p> : null}
+      {scanning ? <p className="text-sm text-muted-foreground">{t("scanning")}</p> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
       {scan?.errorMessage && scan.status === "FAILED" ? (

@@ -30,21 +30,25 @@ export function LoginForm() {
     setLoading(true);
     setError(null);
 
-    const result = await signIn.email({
-      email: values.email,
-      password: values.password,
-    });
+    try {
+      const result = await signIn.email({
+        email: values.email,
+        password: values.password,
+      });
 
-    setLoading(false);
+      if (result.error) {
+        setError(result.error.message ?? t("failed"));
+        return;
+      }
 
-    if (result.error) {
-      setError(result.error.message ?? t("failed"));
-      return;
+      const callbackUrl = safeCallbackUrl(searchParams.get("callbackUrl"));
+      router.push(callbackUrl);
+      router.refresh();
+    } catch {
+      setError(t("failed"));
+    } finally {
+      setLoading(false);
     }
-
-    const callbackUrl = safeCallbackUrl(searchParams.get("callbackUrl"));
-    router.push(callbackUrl);
-    router.refresh();
   }
 
   return (

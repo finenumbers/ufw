@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 
@@ -30,6 +29,7 @@ const dashboardActionButtonClass = "w-[160px] shrink-0";
 
 type UfwDashboardProps = {
   serverId: string;
+  snapshotId: string | null;
   initialState: UfwDetectionResult;
   rulesTotal: number;
   portFindingCount: number;
@@ -46,6 +46,7 @@ type UfwDashboardProps = {
 
 export function UfwDashboard({
   serverId,
+  snapshotId,
   initialState,
   rulesTotal,
   portFindingCount,
@@ -59,7 +60,6 @@ export function UfwDashboard({
   onPortScanClick,
   isDockerHost,
 }: UfwDashboardProps) {
-  const router = useRouter();
   const t = useTranslations("ufw");
   const tRules = useTranslations("rules.toolbar");
   const tPortScan = useTranslations("portScan");
@@ -85,10 +85,13 @@ export function UfwDashboard({
     dbSync?: boolean;
   } | null>(null);
 
-  const [prevInitialState, setPrevInitialState] = useState(initialState);
-  if (initialState !== prevInitialState) {
-    setPrevInitialState(initialState);
-    setState(initialState);
+  const snapshotSyncKey = `${serverId}:${snapshotId ?? "none"}:${initialState.read}`;
+  const [prevSnapshotSyncKey, setPrevSnapshotSyncKey] = useState(snapshotSyncKey);
+  if (snapshotSyncKey !== prevSnapshotSyncKey) {
+    setPrevSnapshotSyncKey(snapshotSyncKey);
+    if (state.read !== "unreadable") {
+      setState(initialState);
+    }
   }
 
   async function runRefresh() {
@@ -110,7 +113,9 @@ export function UfwDashboard({
       setState(result.state);
       if (result.state.read === "unreadable") return;
       await onRulesRefresh();
-      router.refresh();
+    } catch (error) {
+      setSshReachable(false);
+      setOperationError(error instanceof Error ? error.message : "Refresh failed");
     } finally {
       notifyOperationEnded(serverId);
       setLoading(false);
@@ -147,7 +152,7 @@ export function UfwDashboard({
   }
 
   function handleAddRule() {
-    onRowsChange(appendEmptyRule(rows));
+    onRowsChange(appendEmptyRule(rows, rulesTotal));
   }
 
   async function handleInstall() {
@@ -167,12 +172,13 @@ export function UfwDashboard({
           setState(refreshResult.state);
           if (refreshResult.state.read !== "unreadable") {
             await onRulesRefresh();
-            router.refresh();
           }
         }
       } else {
         setOperationError(result.message);
       }
+    } catch (error) {
+      setOperationError(error instanceof Error ? error.message : "Install failed");
     } finally {
       notifyOperationEnded(serverId);
       setLoading(false);
@@ -196,12 +202,13 @@ export function UfwDashboard({
           setState(refreshResult.state);
           if (refreshResult.state.read !== "unreadable") {
             await onRulesRefresh();
-            router.refresh();
           }
         }
       } else {
         setOperationError(result.message);
       }
+    } catch (error) {
+      setOperationError(error instanceof Error ? error.message : "Enable failed");
     } finally {
       notifyOperationEnded(serverId);
       setLoading(false);
@@ -413,7 +420,6 @@ export function UfwDashboard({
         summary={previewSummary}
         onCompleted={async () => {
           await onRulesRefresh();
-          router.refresh();
         }}
       />
     </div>

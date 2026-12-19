@@ -16,6 +16,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { formatServerEndpoint } from "@/lib/server-path";
 import { deleteIdentityAction } from "@/server/actions/identities";
 
 type IdentityDeleteDialogProps = {
@@ -46,17 +47,22 @@ export function IdentityDeleteDialog({
     setLoading(true);
     setError(null);
 
-    const result = await deleteIdentityAction(identityId);
-    setLoading(false);
+    try {
+      const result = await deleteIdentityAction(identityId);
 
-    if (!result.success) {
-      setError(result.error);
-      return;
+      if (!result.success) {
+        setError(result.error);
+        return;
+      }
+
+      setOpen(false);
+      router.push("/identities");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete identity");
+    } finally {
+      setLoading(false);
     }
-
-    setOpen(false);
-    router.push("/identities");
-    router.refresh();
   }
 
   return (
@@ -79,7 +85,7 @@ export function IdentityDeleteDialog({
           <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-sm text-muted-foreground">
             {linkedServers.map((server) => (
               <li key={server.id}>
-                {server.name} ({server.port === 22 ? server.host : `${server.host}:${server.port}`})
+                {server.name} ({formatServerEndpoint(server.host, server.port, { omitDefaultPort: true })})
               </li>
             ))}
           </ul>

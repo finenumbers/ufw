@@ -185,20 +185,6 @@ export async function getSnapshotInterfaceOptions(serverId: string): Promise<str
   return snapshot?.interfaceOptions ?? [];
 }
 
-export async function persistSnapshotInterfaceOptions(
-  serverId: string,
-  interfaceOptions: string[],
-  snapshot?: Awaited<ReturnType<typeof loadLatestSnapshot>>,
-): Promise<void> {
-  const target = snapshot ?? (await loadLatestSnapshot(serverId));
-  if (!target) return;
-
-  await db.serverSnapshot.update({
-    where: { id: target.id },
-    data: { interfaceOptions },
-  });
-}
-
 export async function syncRuleRecordsFromDraft(
   serverId: string,
   rows: Array<{

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 
@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { AWG_CHANGED_EVENT } from "@/lib/awg/events";
 import type { AwgRouteSnapshot, AwgRoutedServerRow } from "@/lib/awg/route-plan";
 import { getServerPath } from "@/lib/server-path";
 import {
@@ -35,44 +36,106 @@ export function AwgRoutedServers({ initial }: { initial: AwgRouteSnapshot }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      void getAwgRoutesAction().then(setSnapshot).catch(() => undefined);
-    }, POLL_MS);
-    return () => clearInterval(timer);
+  const refresh = useCallback(async () => {
+    try {
+      setSnapshot(await getAwgRoutesAction());
+    } catch {
+      // ignore transient refresh failure
+    }
   }, []);
 
-  async function refresh() {
-    setSnapshot(await getAwgRoutesAction());
-  }
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearTimer = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const schedule = () => {
+      if (!active || document.visibilityState === "hidden") return;
+      clearTimer();
+      timer = setTimeout(() => {
+        void tick();
+      }, POLL_MS);
+    };
+
+    const tick = async () => {
+      if (!active || document.visibilityState === "hidden") return;
+      try {
+        const next = await getAwgRoutesAction();
+        if (active) setSnapshot(next);
+      } catch {
+        // ignore transient errors
+      } finally {
+        schedule();
+      }
+    };
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void tick();
+      } else {
+        clearTimer();
+      }
+    };
+
+    const onAwgChanged = () => {
+      void tick();
+    };
+
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(AWG_CHANGED_EVENT, onAwgChanged);
+    schedule();
+
+    return () => {
+      active = false;
+      clearTimer();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(AWG_CHANGED_EVENT, onAwgChanged);
+    };
+  }, []);
 
   async function onRemove(server: AwgRoutedServerRow) {
     setBusy(true);
     setError(null);
     setNotice(null);
-    const result = await removeAwgServerAction(server.id);
-    setBusy(false);
-    setPending(null);
-    if (!result.success) {
-      setError(result.error);
-      return;
+    try {
+      const result = await removeAwgServerAction(server.id);
+      if (!result.success) {
+        setError(result.error);
+        return;
+      }
+      if (result.routeKept) setNotice(t("routes.routeKept"));
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove the AmneziaWG route");
+    } finally {
+      setBusy(false);
+      setPending(null);
     }
-    if (result.routeKept) setNotice(t("routes.routeKept"));
-    await refresh();
   }
 
   async function onRemoveOrphan(ip: string) {
     setBusy(true);
     setError(null);
     setNotice(null);
-    const result = await removeAwgOrphanAction(ip);
-    setBusy(false);
-    setOrphan(null);
-    if (!result.success) {
-      setError(result.error);
-      return;
+    try {
+      const result = await removeAwgOrphanAction(ip);
+      if (!result.success) {
+        setError(result.error);
+        return;
+      }
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove the AmneziaWG route");
+    } finally {
+      setBusy(false);
+      setOrphan(null);
     }
-    await refresh();
   }
 
   const siblings =

@@ -15,6 +15,19 @@ const ReachabilityContext = createContext<ReachabilityView>({
   servers: new Map(),
 });
 
+function viewsEqual(left: ReachabilityView, right: ReachabilityView): boolean {
+  if (left.probe !== right.probe || left.servers.size !== right.servers.size) {
+    return false;
+  }
+  for (const [id, entry] of left.servers) {
+    const other = right.servers.get(id);
+    if (!other || other.status !== entry.status || other.rttMs !== entry.rttMs) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function useServerReachability(serverId: string): ServerReachability | null {
   return useContext(ReachabilityContext).servers.get(serverId) ?? null;
 }
@@ -24,30 +37,45 @@ export function ReachabilityProvider({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     let active = true;
+    let unauthorized = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let running = false;
 
-    const schedule = (delayMs: number) => {
-      if (!active || document.visibilityState === "hidden") {
-        return;
-      }
+    const clearTimer = () => {
       if (timer) {
         clearTimeout(timer);
+        timer = null;
       }
+    };
+
+    const schedule = (delayMs: number) => {
+      if (!active || unauthorized || document.visibilityState === "hidden") {
+        return;
+      }
+      clearTimer();
       timer = setTimeout(() => {
         void tick();
       }, delayMs);
     };
 
+    const updateView = (next: ReachabilityView) => {
+      setView((previous) => (viewsEqual(previous, next) ? previous : next));
+    };
+
     const tick = async () => {
-      if (!active || running || document.visibilityState === "hidden") {
+      if (!active || unauthorized || running || document.visibilityState === "hidden") {
         return;
       }
 
       running = true;
       try {
         const response = await fetch("/api/servers/reachability", { cache: "no-store" });
-        if (!active || response.status === 401) {
+        if (!active) {
+          return;
+        }
+        if (response.status === 401) {
+          unauthorized = true;
+          clearTimer();
           return;
         }
         if (!response.ok) {
@@ -63,12 +91,14 @@ export function ReachabilityProvider({ children }: { children: React.ReactNode }
         const checkedAt = data.checkedAt ? Date.parse(data.checkedAt) : Number.NaN;
         const stale = !Number.isFinite(checkedAt) || Date.now() - checkedAt > REACHABILITY_STALE_MS;
         if (data.probe === "ready" && !stale) {
-          setView({
+          updateView({
             probe: "ready",
             servers: new Map(data.servers.map((server) => [server.id, server])),
           });
-        } else if (data.probe === "pending") {
-          setView({ probe: "pending", servers: new Map() });
+        } else if (data.probe === "unavailable") {
+          updateView({ probe: "unavailable", servers: new Map() });
+        } else {
+          updateView({ probe: "pending", servers: new Map() });
         }
 
         schedule(data.probe === "pending" || data.refreshing ? 2_000 : 10_000);
@@ -82,6 +112,8 @@ export function ReachabilityProvider({ children }: { children: React.ReactNode }
     const onVisible = () => {
       if (document.visibilityState === "visible") {
         void tick();
+      } else {
+        clearTimer();
       }
     };
 
@@ -90,9 +122,7 @@ export function ReachabilityProvider({ children }: { children: React.ReactNode }
 
     return () => {
       active = false;
-      if (timer) {
-        clearTimeout(timer);
-      }
+      clearTimer();
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);

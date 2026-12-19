@@ -6,6 +6,8 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AWG_STATUS_EVENT, notifyAwgChanged } from "@/lib/awg/events";
+import { AWG_CONF_MAX_BYTES } from "@/lib/awg/policy";
 import {
   deleteAwgConfigAction,
   getAwgStatusAction,
@@ -54,54 +56,82 @@ export function AwgSettings({ initial }: { initial: AwgPublicStatus }) {
   const key = statusKey(status);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      void getAwgStatusAction().then(setStatus).catch(() => undefined);
-    }, 5000);
-    return () => clearInterval(timer);
+    const onStatus = (event: Event) => {
+      const detail = (event as CustomEvent<AwgPublicStatus>).detail;
+      if (detail) {
+        setStatus(detail);
+      }
+    };
+    window.addEventListener(AWG_STATUS_EVENT, onStatus);
+    return () => {
+      window.removeEventListener(AWG_STATUS_EVENT, onStatus);
+    };
   }, []);
 
   async function refresh() {
-    setStatus(await getAwgStatusAction());
+    try {
+      setStatus(await getAwgStatusAction());
+    } catch {
+      // sidebar poll will retry
+    }
+    notifyAwgChanged();
   }
 
   async function onSave() {
     setLoading(true);
     setError(null);
-    const result = await saveAwgConfigAction(conf, password);
-    setLoading(false);
-    if (!result.success) {
-      setError(result.error);
-      return;
+    try {
+      const result = await saveAwgConfigAction(conf, password);
+      if (!result.success) {
+        setError(result.error);
+        return;
+      }
+      setConf("");
+      setPassword("");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not apply AmneziaWG config");
+    } finally {
+      setLoading(false);
     }
-    setConf("");
-    setPassword("");
-    await refresh();
   }
 
   async function onEnabled(enabled: boolean) {
     setLoading(true);
     setError(null);
-    const result = await setAwgEnabledAction(enabled);
-    setLoading(false);
-    if (!result.success) {
-      setError(result.error);
-      return;
+    try {
+      const result = await setAwgEnabledAction(enabled);
+      if (!result.success) {
+        setError(result.error);
+        return;
+      }
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not change AmneziaWG");
+    } finally {
+      setLoading(false);
     }
-    await refresh();
   }
 
   async function onDelete() {
     setLoading(true);
     setError(null);
-    const result = await deleteAwgConfigAction(password);
-    setLoading(false);
-    if (!result.success) {
-      setError(result.error);
-      return;
+    try {
+      const result = await deleteAwgConfigAction(password);
+      if (!result.success) {
+        setError(result.error);
+        return;
+      }
+      setPassword("");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete AmneziaWG config");
+    } finally {
+      setLoading(false);
     }
-    setPassword("");
-    await refresh();
   }
+
+  const canConnect = status.configured && (!status.enabled || !status.up);
 
   return (
     <div className="space-y-6">
@@ -138,7 +168,9 @@ export function AwgSettings({ initial }: { initial: AwgPublicStatus }) {
           </div>
           <div>
             <dt className="text-muted-foreground">{t("updated")}</dt>
-            <dd>{status.updatedAt ? new Date(status.updatedAt).toLocaleString() : ""}</dd>
+            <dd suppressHydrationWarning>
+              {status.updatedAt ? new Date(status.updatedAt).toLocaleString() : ""}
+            </dd>
           </div>
         </dl>
       ) : null}
@@ -160,8 +192,18 @@ export function AwgSettings({ initial }: { initial: AwgPublicStatus }) {
           accept=".conf,text/plain"
           onChange={async (event) => {
             const file = event.target.files?.[0];
+            event.target.value = "";
             if (!file) return;
-            setConf(await file.text());
+            if (file.size > AWG_CONF_MAX_BYTES) {
+              setError(t("fileTooLarge"));
+              return;
+            }
+            setError(null);
+            try {
+              setConf(await file.text());
+            } catch {
+              setError(t("fileTooLarge"));
+            }
           }}
         />
       </div>
@@ -186,7 +228,7 @@ export function AwgSettings({ initial }: { initial: AwgPublicStatus }) {
         <Button
           type="button"
           variant="outline"
-          disabled={loading || !status.configured || status.enabled}
+          disabled={loading || !canConnect}
           onClick={() => void onEnabled(true)}
         >
           {t("connect")}

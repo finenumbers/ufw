@@ -76,16 +76,19 @@ export function OperationBanner({ serverId }: OperationBannerProps) {
     [t],
   );
 
+  const operationId = operation?.id;
+  const operationStatus = operation?.status;
+
   useEffect(() => {
-    if (!operation || operation.status !== "SUCCESS") return;
+    if (!operationId || operationStatus !== "SUCCESS") return;
 
     const timer = setTimeout(() => {
-      dismissOperation(operation.id);
-      setOperation(null);
+      dismissOperation(operationId);
+      setOperation((current) => (current?.id === operationId ? null : current));
     }, SUCCESS_AUTO_DISMISS_MS);
 
     return () => clearTimeout(timer);
-  }, [operation]);
+  }, [operationId, operationStatus]);
 
   if (!operation) return null;
 
