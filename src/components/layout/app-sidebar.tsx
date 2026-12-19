@@ -90,6 +90,7 @@ export function AppSidebar({ servers }: AppSidebarProps) {
 
   async function handleLogout() {
     await signOut();
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional full reload to clear client state on sign-out
     window.location.href = "/login";
   }
 

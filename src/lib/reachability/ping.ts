@@ -86,7 +86,7 @@ export function probeAddress(host: string): Promise<PingOutcome> {
   }
 
   return new Promise((resolve) => {
-    const child = spawn(command.command, command.args, {
+    const child = spawn(/*turbopackIgnore: true*/ command.command, command.args, {
       env: {
         PATH: probePath(),
         LC_ALL: "C",

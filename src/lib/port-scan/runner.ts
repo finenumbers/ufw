@@ -13,7 +13,7 @@ export async function runCommand(
   timeoutMs: number,
 ): Promise<CommandResult> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, {
+    const child = spawn(/*turbopackIgnore: true*/ command, args, {
       stdio: ["ignore", "pipe", "pipe"],
     });
 
