@@ -41,7 +41,6 @@ Production compose (`docker-compose.prod.yml`):
 - App listens inside Docker network for NPM
 - Target SSH from app container to managed servers
 - ICMP from the app container to pinned addresses of managed servers
-- HTTPS from the app container to cheburcheck.ru to check whether managed server hosts are restricted
 
 TLS terminates at **Nginx Proxy Manager**. Internal HTTP between NPM and `finenumbers-ufw-app` is by design — see [Nginx Proxy Manager](../deployment/nginx-proxy-manager.md).
 
@@ -49,7 +48,7 @@ TLS terminates at **Nginx Proxy Manager**. Internal HTTP between NPM and `finenu
 
 - Default block on private/metadata target IPs
 - Optional `SSH_ALLOWED_CIDRS` for lab/VPN
-- Optional `SSH_ALLOW_DOCKER_HOST` разрешает только имя `host.docker.internal`: соединение идёт на шлюз своей сети контейнера. Остальные частные цели по-прежнему запрещены, и это имя не уходит в проверку блокировок
+- Optional `SSH_ALLOW_DOCKER_HOST` разрешает только имя `host.docker.internal`: соединение идёт на шлюз своей сети контейнера. Остальные частные цели по-прежнему запрещены
 - Host key TOFU — see [Серверы и SSH](../concepts/servers-and-ssh.md)
 - Apply blocked until host key verified
 

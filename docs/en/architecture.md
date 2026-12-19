@@ -34,7 +34,7 @@ flowchart LR
 3. Server actions orchestrate SSH and database work.
 4. UFW commands run on remote hosts only after explicit apply confirmation.
 5. Port scan (when enabled) runs Naabu/Nmap from the app container — not over SSH.
-6. If a node uses AmneziaWG, SSH, ping, and the port scan for that node go through `awg0`. Postgres, the panel, and cheburcheck.ru stay on the container's normal route. A name that exists only in the VPN DNS must be entered as its internal IPv4 address.
+6. If a node uses AmneziaWG, SSH, ping, and the port scan for that node go through `awg0`. Postgres and the panel stay on the container's normal route. A name that exists only in the VPN DNS must be entered as its internal IPv4 address.
 
 ## Server detail load model (cache-first)
 

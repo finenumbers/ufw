@@ -42,7 +42,6 @@ Production compose (`docker-compose.prod.yml`):
 - Target SSH from app container to managed servers
 - ICMP from the app container to pinned addresses of managed servers
 - Optional AmneziaWG (`NET_ADMIN` and `/dev/net/tun`) inside the app container. The helper accepts only host routes (`/32`) and refuses the VPN endpoint, container subnets, and a default route. A compromised app process can still steer extra host routes into an already-up tunnel. Health does not depend on the tunnel
-- HTTPS from the app container to cheburcheck.ru to check whether managed server hosts are restricted
 
 TLS terminates at **Nginx Proxy Manager**. Internal HTTP between NPM and `finenumbers-ufw-app` is by design — see [Nginx Proxy Manager](../deployment/nginx-proxy-manager.md).
 
@@ -50,7 +49,7 @@ TLS terminates at **Nginx Proxy Manager**. Internal HTTP between NPM and `finenu
 
 - Default block on private/metadata target IPs
 - Optional `SSH_ALLOWED_CIDRS` for lab/VPN
-- Optional `SSH_ALLOW_DOCKER_HOST` allows only the name `host.docker.internal`, which connects to the container's own gateway inside its subnet. It does not allow other private targets, and that name is not sent to block-check
+- Optional `SSH_ALLOW_DOCKER_HOST` allows only the name `host.docker.internal`, which connects to the container's own gateway inside its subnet. It does not allow other private targets
 - Host key TOFU — see [Servers and SSH](../concepts/servers-and-ssh.md)
 - Apply blocked until host key verified
 

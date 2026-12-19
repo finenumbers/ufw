@@ -16,7 +16,7 @@ Before save, the app validates the target host:
 
 DNS resolution is validated where applicable so typos fail early.
 
-`SSH_ALLOW_DOCKER_HOST` does not allow arbitrary private IPs. The app connects to the container's own default gateway, and only when that address is inside the container subnet. It does not use `docker0` (`172.17.0.1`) from another bridge, a container name, or a literal gateway typed into the form. Block-check does not query this name.
+`SSH_ALLOW_DOCKER_HOST` does not allow arbitrary private IPs. The app connects to the container's own default gateway, and only when that address is inside the container subnet. It does not use `docker0` (`172.17.0.1`) from another bridge, a container name, or a literal gateway typed into the form.
 
 On the machine, allow TCP/22 from that container subnet only. The timeout message prints the exact command, for example `ufw allow from 172.21.0.0/16 to any port 22 proto tcp`. Do not open `172.16.0.0/12`. `sshd` must listen on `0.0.0.0`. The SSH user needs passwordless sudo for `ufw`.
 

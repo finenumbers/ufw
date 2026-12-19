@@ -16,14 +16,14 @@ Stack: Next.js 16 (App Router, standalone output), React 19, TypeScript (`strict
 - **AmneziaWG (`awg0`)**:
   - Opt-in per server (`Server.useAwg`); never becomes the container's default route.
   - Privileged operations (`amneziawg-go`, `awg`, `ip route`, `iptables`) live in `docker/awg-helper.mjs` over `/run/awg/helper.sock`; the Next.js server runs unprivileged as `nextjs` (`docker/entrypoint.sh`).
-  - Only `/32` host routes are allowed; refuse container subnets, loopback/reserved ranges, and the AmneziaWG endpoint IP. Postgres, the admin panel, and `cheburcheck.ru` stay on the normal container route.
+  - Only `/32` host routes are allowed; refuse container subnets, loopback/reserved ranges, and the AmneziaWG endpoint IP. Postgres and the admin panel stay on the normal container route.
 
 ## Security Boundaries
 
 - Never commit `.env`, `.env.production`, backups, SSH keys, or credential exports.
 - Encrypt SSH credentials and AmneziaWG private keys at rest with AES-256-GCM (`APP_ENCRYPTION_KEY`, 32 decoded bytes).
 - Keep all `/api/*` routes authenticated via session check in `src/proxy.ts` and route handlers, except `/api/auth/*` and `/api/health`.
-- Preserve SSH target validation (`SSH_ALLOWED_CIDRS`, `SSH_ALLOW_DOCKER_HOST`) — private/metadata IPs stay blocked by default, and `host.docker.internal` is opt-in only and excluded from block-check.
+- Preserve SSH target validation (`SSH_ALLOWED_CIDRS`, `SSH_ALLOW_DOCKER_HOST`) — private/metadata IPs stay blocked by default, and `host.docker.internal` is opt-in only.
 - Production `APP_URL` must use HTTPS (except `localhost` / `127.0.0.1`); security headers (CSP, HSTS, etc.) are configured in `next.config.ts`.
 
 ## Localization & Documentation (7 Locales)
