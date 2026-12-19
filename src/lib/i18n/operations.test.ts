@@ -23,7 +23,7 @@ test("resolveOperationText uses i18n ref and legacy fallback", () => {
 test("resolveStepLabel keeps command labels untranslated", () => {
   const label = resolveStepLabel(
     () => "translated",
-    { kind: "command", label: "ufw allow 22/tcp", status: "SUCCESS" },
+    { kind: "command", label: "ufw allow 22/tcp" },
   );
   assert.equal(label, "ufw allow 22/tcp");
 });

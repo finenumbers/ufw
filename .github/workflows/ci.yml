@@ -74,8 +74,8 @@ jobs:
           cat > .env.ghcr-test <<'EOF'
           APP_URL=https://ufw.example.com
           NPM_NETWORK=ci_npm_network
-          GHCR_APP_IMAGE=ghcr.io/example/ufw-remote-manager:v0.0.0-ci
-          GHCR_MIGRATE_IMAGE=ghcr.io/example/ufw-remote-manager-migrate:v0.0.0-ci
+          GHCR_OWNER=example
+          GHCR_IMAGE_TAG=v0.0.0-ci
           POSTGRES_PASSWORD=ci-postgres-password-12345
           BETTER_AUTH_SECRET=ci-test-auth-secret-32bytes-long!!
           APP_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=

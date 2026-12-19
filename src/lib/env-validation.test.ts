@@ -13,32 +13,37 @@ function withProductionEnv(
   overrides: Record<string, string | undefined>,
   fn: () => void,
 ): void {
-  const previousNodeEnv = process.env.NODE_ENV;
+  const env = process.env as Record<string, string | undefined>;
+  const previousNodeEnv = env.NODE_ENV;
   const previousKeys = Object.keys({ ...REQUIRED_ENV, ...overrides });
   const saved: Record<string, string | undefined> = {};
 
   for (const key of previousKeys) {
-    saved[key] = process.env[key];
+    saved[key] = env[key];
   }
 
-  process.env.NODE_ENV = "production";
+  env.NODE_ENV = "production";
   for (const [key, value] of Object.entries({ ...REQUIRED_ENV, ...overrides })) {
     if (value === undefined) {
-      delete process.env[key];
+      delete env[key];
     } else {
-      process.env[key] = value;
+      env[key] = value;
     }
   }
 
   try {
     fn();
   } finally {
-    process.env.NODE_ENV = previousNodeEnv;
+    if (previousNodeEnv === undefined) {
+      delete env.NODE_ENV;
+    } else {
+      env.NODE_ENV = previousNodeEnv;
+    }
     for (const key of previousKeys) {
       if (saved[key] === undefined) {
-        delete process.env[key];
+        delete env[key];
       } else {
-        process.env[key] = saved[key];
+        env[key] = saved[key];
       }
     }
   }

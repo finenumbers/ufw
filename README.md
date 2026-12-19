@@ -40,7 +40,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compos
 ./scripts/smoke-production.sh --env-file .env --ghcr --app-url "$APP_URL"
 ```
 
-Images: `ghcr.io/finenumbers/ufw-remote-manager:latest` (current: **v0.9.2**)
+Images: `ghcr.io/finenumbers/ufw-remote-manager:latest` (current: **v0.9.27**)
 
 ## Stack
 

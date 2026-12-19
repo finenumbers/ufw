@@ -6,6 +6,8 @@ import {
   replacePortScanFindings,
 } from "@/server/services/port-scan.service";
 
+type ReplaceFindingsClient = NonNullable<Parameters<typeof replacePortScanFindings>[2]>;
+
 test("PORT_SCAN_IN_PROGRESS is the overlap guard error code", () => {
   assert.equal(PORT_SCAN_IN_PROGRESS, "scan_in_progress");
 });
@@ -19,9 +21,11 @@ test("replacePortScanFindings uses a transaction for delete and create", async (
     $transaction: async (operations: Array<Promise<unknown>>) => {
       transactionCalls += 1;
       assert.equal(operations.length, 2);
+      const results: unknown[] = [];
       for (const operation of operations) {
-        await operation;
+        results.push(await operation);
       }
+      return results;
     },
     portScanFinding: {
       deleteMany: async () => {
@@ -31,7 +35,7 @@ test("replacePortScanFindings uses a transaction for delete and create", async (
         createCalled = true;
       },
     },
-  };
+  } as unknown as ReplaceFindingsClient;
 
   await replacePortScanFindings(
     "scan-1",
@@ -45,6 +49,7 @@ test("replacePortScanFindings uses a transaction for delete and create", async (
         version: null,
         banner: null,
         cpe: null,
+        displayLabel: "ssh",
         source: "NAABU",
         enrichmentStatus: "ENRICHED",
         ufwCoverage: "UNKNOWN",
@@ -65,15 +70,17 @@ test("replacePortScanFindings keeps delete-only transaction when findings are em
   const client = {
     $transaction: async (operations: Array<Promise<unknown>>) => {
       operationCount = operations.length;
+      const results: unknown[] = [];
       for (const operation of operations) {
-        await operation;
+        results.push(await operation);
       }
+      return results;
     },
     portScanFinding: {
       deleteMany: async () => undefined,
       createMany: async () => undefined,
     },
-  };
+  } as unknown as ReplaceFindingsClient;
 
   await replacePortScanFindings("scan-1", [], client);
 
@@ -83,9 +90,11 @@ test("replacePortScanFindings keeps delete-only transaction when findings are em
 test("replacePortScanFindings propagates createMany failures inside transaction", async () => {
   const client = {
     $transaction: async (operations: Array<Promise<unknown>>) => {
+      const results: unknown[] = [];
       for (const operation of operations) {
-        await operation;
+        results.push(await operation);
       }
+      return results;
     },
     portScanFinding: {
       deleteMany: async () => undefined,
@@ -93,7 +102,7 @@ test("replacePortScanFindings propagates createMany failures inside transaction"
         throw new Error("create failed");
       },
     },
-  };
+  } as unknown as ReplaceFindingsClient;
 
   await assert.rejects(
     () =>
@@ -109,6 +118,7 @@ test("replacePortScanFindings propagates createMany failures inside transaction"
             version: null,
             banner: null,
             cpe: null,
+            displayLabel: "ssh",
             source: "NAABU",
             enrichmentStatus: "ENRICHED",
             ufwCoverage: "UNKNOWN",

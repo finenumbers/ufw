@@ -6,12 +6,17 @@ import type { UnifiedRuleRow } from "@/types/rule";
 
 function sampleRow(
   clientRowId: string,
-  overrides: Partial<UnifiedRuleRow> & { core?: Partial<UnifiedRuleRow["core"]> } = {},
+  overrides: Partial<Omit<UnifiedRuleRow, "core">> & { core?: Partial<UnifiedRuleRow["core"]> } = {},
 ): UnifiedRuleRow {
+  const { core: coreOverrides, ...rowOverrides } = overrides;
   return {
     clientRowId,
     fingerprint: clientRowId,
     sortOrder: 0,
+    ui: { group: null, name: null, notes: null },
+    originState: "DRAFT_ONLY",
+    sources: { remote: false, local: false, draft: true },
+    ...rowOverrides,
     core: {
       action: "ALLOW",
       direction: "IN",
@@ -25,12 +30,8 @@ function sampleRow(
       logMode: "NONE",
       ruleComment: null,
       ipv6: false,
-      ...overrides.core,
+      ...coreOverrides,
     },
-    ui: { group: null, name: null, notes: null },
-    originState: "DRAFT_ONLY",
-    sources: { remote: false, local: false, draft: true },
-    ...overrides,
   };
 }
 

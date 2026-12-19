@@ -13,13 +13,11 @@ import type { ActiveOperation } from "@/types/operation";
 
 const runningOperation: ActiveOperation = {
   id: "op-1",
-  serverId: "server-1",
   type: "ufw.sync",
   status: "RUNNING",
   message: "Syncing",
   metadata: null,
-  startedAt: new Date().toISOString(),
-  updatedAt: new Date().toISOString(),
+  createdAt: new Date().toISOString(),
 };
 
 test("shouldNotifyOperationEnded emits on RUNNING to null transition", () => {

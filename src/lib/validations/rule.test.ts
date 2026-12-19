@@ -3,8 +3,9 @@ import test from "node:test";
 
 import { computeFingerprint } from "@/lib/ufw/fingerprint";
 import { parseUnifiedRuleRows } from "@/lib/validations/rule";
+import type { UnifiedRuleRow } from "@/types/rule";
 
-const validRow = {
+const validRow: UnifiedRuleRow = {
   clientRowId: "row-1",
   fingerprint: "fp-1",
   core: {

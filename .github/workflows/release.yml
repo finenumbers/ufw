@@ -38,6 +38,9 @@ jobs:
       - name: Docs check
         run: npm run docs:check
 
+      - name: Dead code check
+        run: npm run deadcode:check
+
       - name: Lint
         run: npm run lint
 

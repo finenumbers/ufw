@@ -14,7 +14,7 @@ function parseAllowedCidrs(raw: string | undefined): string[] {
 
 /** Runtime SSH target policy. Import only from server code — client forms receive the result as props. */
 export function readSshTargetPolicy(
-  env: NodeJS.ProcessEnv = process.env,
+  env: Partial<NodeJS.ProcessEnv> = process.env,
 ): SshTargetPolicy {
   return {
     allowDockerHost: env.SSH_ALLOW_DOCKER_HOST?.trim() === "true",
