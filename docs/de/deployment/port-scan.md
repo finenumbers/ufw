@@ -4,7 +4,7 @@ Administratoren aktivieren externen Portscan über Umgebungsvariablen. Benutzers
 
 ## Was er leistet
 
-Vom **ufw-app**-Container scannt die App die `host`-Adresse jedes registrierten Servers:
+Vom **finenumbers-ufw-app**-Container scannt die App die `host`-Adresse jedes registrierten Servers:
 
 1. **Naabu** — TCP-Discovery Ports 1–65535
 2. **Nmap** — Service-Erkennung auf entdeckten Ports

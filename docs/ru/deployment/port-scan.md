@@ -4,7 +4,7 @@ Administrators enable external port scanning via environment variables. User-fac
 
 ## What it does
 
-From the **ufw-app** container, the app scans each registered server's `host` address:
+From the **finenumbers-ufw-app** container, the app scans each registered server's `host` address:
 
 1. **Naabu** — TCP discovery ports 1–65535
 2. **Nmap** — service detection on discovered ports

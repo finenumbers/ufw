@@ -86,7 +86,7 @@ Apply отклонён — снова выполните **Apply preview**. Forc
 
 ### Где запускать migrations?
 
-В контейнере **migrate** / **ufw-migrate** — не внутри **ufw-app**. См. [Обзор развёртывания](./deployment/overview.md).
+В контейнере **migrate** / **finenumbers-ufw-migrate** — не внутри **finenumbers-ufw-app**. См. [Обзор развёртывания](./deployment/overview.md).
 
 ### EACCES при prisma в app container?
 

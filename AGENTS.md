@@ -50,7 +50,10 @@ npm run build
 
 - Always run `npm run deadcode:check` (`knip`) and `npx tsc --noEmit` before tagging so unused exports or test type drift never slip into releases.
 - When changing `prisma/schema.prisma`, create a forward-only Prisma migration under `prisma/migrations/`.
-- When changing `Dockerfile`, `docker-compose*.yml`, or `deploy/portainer.stack.yml`, validate compose config and keep `NET_RAW`, `NET_ADMIN`, `/dev/net/tun`, and `iputils-ping` intact.
+- When changing `Dockerfile`, `docker-compose*.yml`, or `deploy/portainer.stack.yml`:
+  - Target `linux/amd64` only (`arm64` images are not needed).
+  - All Docker `container_name` values must start with `finenumbers-` (`finenumbers-ufw-app`, `finenumbers-ufw-postgres`, `finenumbers-ufw-migrate`), matching the other Finenumbers stacks. Keep the `ufw-app` DNS alias on `npm_proxy` for backward compatibility with existing Nginx Proxy Manager setups.
+  - Validate compose config and keep `NET_RAW`, `NET_ADMIN`, `/dev/net/tun`, and `iputils-ping` intact.
 
 ## Release Checklist
 

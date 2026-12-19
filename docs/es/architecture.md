@@ -10,9 +10,9 @@ Esta página describe cómo está construido UFW Remote Manager, cómo fluyen lo
 
 | Componente | Función |
 |-----------|------|
-| **ufw-app** | Aplicación Next.js (interfaz, server actions, rutas API) |
-| **ufw-postgres** | PostgreSQL — usuarios, credenciales cifradas, reglas, snapshots, escaneos, auditoría |
-| **ufw-migrate** | Contenedor de una sola ejecución — `prisma migrate deploy` en cada despliegue |
+| **finenumbers-ufw-app** | Aplicación Next.js (interfaz, server actions, rutas API) |
+| **finenumbers-ufw-postgres** | PostgreSQL — usuarios, credenciales cifradas, reglas, snapshots, escaneos, auditoría |
+| **finenumbers-ufw-migrate** | Contenedor de una sola ejecución — `prisma migrate deploy` en cada despliegue |
 | **Nginx Proxy Manager** | Terminación HTTPS externa (no forma parte de este stack) |
 | **Servidores Linux destino** | Hosts gestionados por UFW alcanzados por SSH |
 
@@ -98,7 +98,7 @@ La URL pública se configura en **tiempo de ejecución**, no se incluye en la im
 - `APP_URL` en `.env` → `BETTER_AUTH_URL` en el contenedor
 - Una imagen GHCR funciona para cualquier dominio — consulte [GHCR + Compose](./deployment/ghcr-compose.md)
 
-**Importante:** `APP_URL` es la **URL HTTPS pública** que usa el navegador. NPM reenvía a `http://ufw-app:8088` en la red Docker — el HTTP interno es intencional.
+**Importante:** `APP_URL` es la **URL HTTPS pública** que usa el navegador. NPM reenvía a `http://finenumbers-ufw-app:8088` en la red Docker — el HTTP interno es intencional.
 
 ## Almacenamiento de datos y cifrado
 

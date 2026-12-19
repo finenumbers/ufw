@@ -10,12 +10,12 @@
 
 | Компонент | Роль |
 |-----------|------|
-| **ufw-app** | Next.js приложение (UI, server actions, API routes) |
-| **ufw-postgres** | PostgreSQL — пользователи, зашифрованные credentials, правила, snapshots, scans, audit |
-| **ufw-migrate** | One-shot контейнер — `prisma migrate deploy` при каждом deploy |
+| **finenumbers-ufw-app** | Next.js приложение (UI, server actions, API routes) |
+| **finenumbers-ufw-postgres** | PostgreSQL — пользователи, зашифрованные credentials, правила, snapshots, scans, audit |
+| **finenumbers-ufw-migrate** | One-shot контейнер — `prisma migrate deploy` при каждом deploy |
 | **Nginx Proxy Manager** | Внешнее HTTPS-termination (не часть этого stack) |
 | **Целевые Linux-серверы** | UFW-managed хосты, доступные по SSH |
-| **AmneziaWG** | Необязательный userspace-туннель внутри `ufw-app`. Это не маршрут по умолчанию. Через `awg0` ходит только узел с галкой «Подключаться через AmneziaWG» |
+| **AmneziaWG** | Необязательный userspace-туннель внутри `finenumbers-ufw-app`. Это не маршрут по умолчанию. Через `awg0` ходит только узел с галкой «Подключаться через AmneziaWG» |
 
 ## Поток запросов (продакшен)
 
@@ -100,7 +100,7 @@ Snapshots хранятся (последние 10 на сервер); стары
 - `APP_URL` в `.env` → `BETTER_AUTH_URL` в контейнере
 - Один GHCR-образ подходит для любого домена — см. [GHCR + Compose](./deployment/ghcr-compose.md)
 
-**Важно:** `APP_URL` — **публичный HTTPS URL** для браузера. NPM проксирует на `http://ufw-app:8088` в Docker-сети — внутренний HTTP по задумке.
+**Важно:** `APP_URL` — **публичный HTTPS URL** для браузера. NPM проксирует на `http://finenumbers-ufw-app:8088` в Docker-сети — внутренний HTTP по задумке.
 
 ## Хранение данных и шифрование
 

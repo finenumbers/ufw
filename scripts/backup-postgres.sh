@@ -11,7 +11,7 @@ set -euo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 ENV_FILE="${ENV_FILE:-}"
-POSTGRES_CONTAINER="${POSTGRES_CONTAINER:-ufw-postgres}"
+POSTGRES_CONTAINER="${POSTGRES_CONTAINER:-finenumbers-ufw-postgres}"
 RETAIN_DAYS="${RETAIN_DAYS:-14}"
 
 mkdir -p "$BACKUP_DIR"

@@ -34,7 +34,7 @@ Combine com flags `-f`. Sempre passe `--env-file .env` em produção.
 
 ## Container de migration
 
-A cada `up`, **ufw-migrate** executa `prisma migrate deploy` uma vez e encerra. **Não** execute `prisma migrate` manualmente dentro do **ufw-app** — use o serviço migrate:
+A cada `up`, **finenumbers-ufw-migrate** executa `prisma migrate deploy` uma vez e encerra. **Não** execute `prisma migrate` manualmente dentro do **finenumbers-ufw-app** — use o serviço migrate:
 
 ```bash
 docker compose run --rm migrate

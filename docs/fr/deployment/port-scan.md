@@ -4,7 +4,7 @@ Les administrateurs activent le scan externe de ports via les variables d'enviro
 
 ## Ce qu'il fait
 
-Depuis le conteneur **ufw-app**, l'application scanne l'adresse `host` de chaque serveur enregistré :
+Depuis le conteneur **finenumbers-ufw-app**, l'application scanne l'adresse `host` de chaque serveur enregistré :
 
 1. **Naabu** — découverte TCP ports 1–65535
 2. **Nmap** — détection de service sur les ports découverts

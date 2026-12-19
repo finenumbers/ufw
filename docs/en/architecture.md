@@ -10,12 +10,12 @@ This page describes how UFW Remote Manager is built, how data flows, and where s
 
 | Component | Role |
 |-----------|------|
-| **ufw-app** | Next.js application (UI, server actions, API routes) |
-| **ufw-postgres** | PostgreSQL — users, encrypted credentials, rules, snapshots, scans, audit |
-| **ufw-migrate** | One-shot container — `prisma migrate deploy` on each deploy |
+| **finenumbers-ufw-app** | Next.js application (UI, server actions, API routes) |
+| **finenumbers-ufw-postgres** | PostgreSQL — users, encrypted credentials, rules, snapshots, scans, audit |
+| **finenumbers-ufw-migrate** | One-shot container — `prisma migrate deploy` on each deploy |
 | **Nginx Proxy Manager** | External HTTPS termination (not part of this stack) |
 | **Target Linux servers** | UFW-managed hosts reached over SSH |
-| **AmneziaWG** | Optional userspace tunnel inside `ufw-app`. It is not the default route. Only a node marked “Connect through AmneziaWG” is reached through `awg0` |
+| **AmneziaWG** | Optional userspace tunnel inside `finenumbers-ufw-app`. It is not the default route. Only a node marked “Connect through AmneziaWG” is reached through `awg0` |
 
 ## Request flow (production)
 
@@ -100,7 +100,7 @@ Public URL is set at **runtime**, not baked into the Docker image:
 - `APP_URL` in `.env` → `BETTER_AUTH_URL` in the container
 - One GHCR image works for any domain — see [GHCR + Compose](./deployment/ghcr-compose.md)
 
-**Important:** `APP_URL` is the **public HTTPS URL** the browser uses. NPM forwards to `http://ufw-app:8088` on the Docker network — internal HTTP is intentional.
+**Important:** `APP_URL` is the **public HTTPS URL** the browser uses. NPM forwards to `http://finenumbers-ufw-app:8088` on the Docker network — internal HTTP is intentional.
 
 ## Data storage and encryption
 

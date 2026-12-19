@@ -42,7 +42,7 @@ Compose produzione (`docker-compose.prod.yml`):
 - ICMP dal container app verso gli indirizzi fissati dei server gestiti
 - HTTPS dal container app verso cheburcheck.ru per verificare se gli host dei server gestiti sono limitati
 
-TLS termina su **Nginx Proxy Manager**. HTTP interno tra NPM e `ufw-app` è intenzionale — vedi [Nginx Proxy Manager](../deployment/nginx-proxy-manager.md).
+TLS termina su **Nginx Proxy Manager**. HTTP interno tra NPM e `finenumbers-ufw-app` è intenzionale — vedi [Nginx Proxy Manager](../deployment/nginx-proxy-manager.md).
 
 ## Sicurezza SSH
 

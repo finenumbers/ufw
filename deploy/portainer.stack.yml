@@ -4,7 +4,7 @@
 # Deploy:
 #   1. Set secrets in Portainer env (or copy .env.production.example).
 #   2. Portainer → Stacks → Add stack → Web editor → paste this file.
-#   3. Configure NPM Proxy Host: ufw-app:8088, WebSockets ON, Force SSL.
+#   3. Configure NPM Proxy Host: finenumbers-ufw-app:8088, WebSockets ON, Force SSL.
 #
 # Images are pinned in this file as :latest (updated on each GitHub release).
 # Redeploy: update this stack in Portainer, then redeploy. Pulling the image alone
@@ -18,7 +18,7 @@ name: ufw-remote-manager
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: ufw-postgres
+    container_name: finenumbers-ufw-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ufw
@@ -35,7 +35,7 @@ services:
 
   migrate:
     image: ghcr.io/finenumbers/ufw-remote-manager-migrate:${GHCR_IMAGE_TAG:-latest}
-    container_name: ufw-migrate
+    container_name: finenumbers-ufw-migrate
     environment:
       DATABASE_URL: postgresql://ufw:${POSTGRES_PASSWORD}@postgres:5432/ufw?schema=public
     depends_on:
@@ -45,7 +45,7 @@ services:
 
   app:
     image: ghcr.io/finenumbers/ufw-remote-manager:${GHCR_IMAGE_TAG:-latest}
-    container_name: ufw-app
+    container_name: finenumbers-ufw-app
     restart: unless-stopped
     cap_add:
       - NET_RAW
@@ -85,8 +85,10 @@ services:
       migrate:
         condition: service_completed_successfully
     networks:
-      - default
-      - npm_proxy
+      default: {}
+      npm_proxy:
+        aliases:
+          - ufw-app
 
 networks:
   npm_proxy:

@@ -72,7 +72,7 @@ In-Memory-Buckets — nur einzelne Replik. Siehe [Architektur](../architecture.m
 | Einstellung | Beispiel | Zweck |
 |-------------|----------|-------|
 | **`APP_URL`** | `https://ufw.example.com` | Browser-URL, Better-Auth-Cookies |
-| **NPM → app** | `http://ufw-app:8088` | Interner Docker-Traffic |
+| **NPM → app** | `http://finenumbers-ufw-app:8088` | Interner Docker-Traffic |
 
 `APP_URL` **nicht** auf interne Container-URL setzen.
 

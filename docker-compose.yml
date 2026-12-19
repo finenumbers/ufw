@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: ufw-postgres
+    container_name: finenumbers-ufw-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ufw
@@ -23,7 +23,7 @@ services:
       context: .
       dockerfile: Dockerfile
       target: migrator
-    container_name: ufw-migrate
+    container_name: finenumbers-ufw-migrate
     environment:
       DATABASE_URL: postgresql://ufw:${POSTGRES_PASSWORD:-ufw}@postgres:5432/ufw?schema=public
     depends_on:
@@ -36,7 +36,7 @@ services:
       context: .
       dockerfile: Dockerfile
       target: runner
-    container_name: ufw-app
+    container_name: finenumbers-ufw-app
     restart: unless-stopped
     cap_add:
       - NET_RAW

@@ -68,9 +68,9 @@ if [[ -n "$ENV_FILE" ]]; then
   set +a
 fi
 
-APP_CONTAINER="${APP_CONTAINER:-ufw-app}"
-POSTGRES_CONTAINER="${POSTGRES_CONTAINER:-ufw-postgres}"
-MIGRATE_CONTAINER="${MIGRATE_CONTAINER:-ufw-migrate}"
+APP_CONTAINER="${APP_CONTAINER:-finenumbers-ufw-app}"
+POSTGRES_CONTAINER="${POSTGRES_CONTAINER:-finenumbers-ufw-postgres}"
+MIGRATE_CONTAINER="${MIGRATE_CONTAINER:-finenumbers-ufw-migrate}"
 
 fail() {
   echo "FAIL: $*" >&2

@@ -20,7 +20,7 @@ Verifica: Postgres healthy, migrate uscito 0, app healthy, JSON health include v
 
 ```bash
 docker compose --env-file .env ps
-docker exec ufw-app node -e "fetch('http://127.0.0.1:8088/api/health').then(r=>r.json()).then(console.log)"
+docker exec finenumbers-ufw-app node -e "fetch('http://127.0.0.1:8088/api/health').then(r=>r.json()).then(console.log)"
 ```
 
 ## Checklist browser

@@ -72,7 +72,7 @@ Buckets em memória — apenas réplica única. Veja [Arquitetura](../architectu
 | Configuração | Exemplo | Propósito |
 |--------------|---------|-----------|
 | **`APP_URL`** | `https://ufw.example.com` | URL do navegador, cookies Better Auth |
-| **NPM → app** | `http://ufw-app:8088` | Tráfego Docker interno |
+| **NPM → app** | `http://finenumbers-ufw-app:8088` | Tráfego Docker interno |
 
 **Não** defina `APP_URL` para URL interna do container.
 

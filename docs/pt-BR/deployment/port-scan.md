@@ -4,7 +4,7 @@ Administradores habilitam varredura externa de portas via variáveis de ambiente
 
 ## O que faz
 
-Do container **ufw-app**, o app varre o endereço `host` de cada servidor registrado:
+Do container **finenumbers-ufw-app**, o app varre o endereço `host` de cada servidor registrado:
 
 1. **Naabu** — descoberta TCP portas 1–65535
 2. **Nmap** — detecção de serviço nas portas descobertas

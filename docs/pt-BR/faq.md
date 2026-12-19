@@ -82,7 +82,7 @@ Não (desde v0.9.2). O scan executa fora da fila SSH.
 
 ### Onde executar migrations?
 
-No container **migrate** / **ufw-migrate** — não dentro do **ufw-app**. Veja [Visão geral de implantação](./deployment/overview.md).
+No container **migrate** / **finenumbers-ufw-migrate** — não dentro do **finenumbers-ufw-app**. Veja [Visão geral de implantação](./deployment/overview.md).
 
 ### EACCES ao executar prisma no container app?
 

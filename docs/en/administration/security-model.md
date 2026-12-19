@@ -44,7 +44,7 @@ Production compose (`docker-compose.prod.yml`):
 - Optional AmneziaWG (`NET_ADMIN` and `/dev/net/tun`) inside the app container. The helper accepts only host routes (`/32`) and refuses the VPN endpoint, container subnets, and a default route. A compromised app process can still steer extra host routes into an already-up tunnel. Health does not depend on the tunnel
 - HTTPS from the app container to cheburcheck.ru to check whether managed server hosts are restricted
 
-TLS terminates at **Nginx Proxy Manager**. Internal HTTP between NPM and `ufw-app` is by design — see [Nginx Proxy Manager](../deployment/nginx-proxy-manager.md).
+TLS terminates at **Nginx Proxy Manager**. Internal HTTP between NPM and `finenumbers-ufw-app` is by design — see [Nginx Proxy Manager](../deployment/nginx-proxy-manager.md).
 
 ## SSH security
 

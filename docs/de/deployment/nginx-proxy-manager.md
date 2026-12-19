@@ -5,7 +5,7 @@ Nginx Proxy Manager (NPM) muss auf Ihrem Docker-Host **bereits installiert** sei
 ## Traffic-Flow
 
 ```
-Internet → NPM:443 (TLS) → ufw-app:8088 (HTTP, Docker-Netzwerk)
+Internet → NPM:443 (TLS) → finenumbers-ufw-app:8088 (HTTP, Docker-Netzwerk)
 ```
 
 NPM terminiert HTTPS. Die App setzt HSTS in Produktion, verlässt sich aber auf NPM für Zertifikate.
@@ -16,7 +16,7 @@ NPM terminiert HTTPS. Die App setzt HSTS in Produktion, verlässt sich aber auf 
 |------|------|
 | Domain Names | Host aus `APP_URL` (z. B. `ufw.example.com`) |
 | Scheme | `http` |
-| Forward Hostname / IP | `ufw-app` |
+| Forward Hostname / IP | `finenumbers-ufw-app` |
 | Forward Port | `8088` |
 | Websockets Support | **Enabled** |
 | Block Common Exploits | Empfohlen |
@@ -31,7 +31,7 @@ App-Container muss im **selben Docker-Netzwerk** wie NPM sein.
 NPM_NETWORK=nginxproxymanager_default
 ```
 
-`docker-compose.prod.yml` hängt `ufw-app` an externes Netzwerk von `$NPM_NETWORK`.
+`docker-compose.prod.yml` hängt `finenumbers-ufw-app` an externes Netzwerk von `$NPM_NETWORK`.
 
 ```bash
 docker network ls | grep -i proxy
@@ -47,9 +47,9 @@ Muss NPM-Proxy-Host-Domain exakt entsprechen (Scheme + Host). Better-Auth-Cookie
 
 ## Internes HTTP ist beabsichtigt
 
-NPM terminiert TLS. Traffic NPM → `ufw-app:8088` ist unverschlüsseltes HTTP im Docker-Netzwerk — **beabsichtigt**, keine Fehlkonfiguration.
+NPM terminiert TLS. Traffic NPM → `finenumbers-ufw-app:8088` ist unverschlüsseltes HTTP im Docker-Netzwerk — **beabsichtigt**, keine Fehlkonfiguration.
 
-`APP_URL` **nicht** auf `http://ufw-app:8088` setzen.
+`APP_URL` **nicht** auf `http://finenumbers-ufw-app:8088` setzen.
 
 ## TRUST_PROXY
 

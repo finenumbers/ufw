@@ -86,7 +86,7 @@ No (since v0.9.2). Scan runs outside SSH queue.
 
 ### Where run migrations?
 
-In **migrate** / **ufw-migrate** container — not inside **ufw-app**. See [Deployment overview](./deployment/overview.md).
+In **migrate** / **finenumbers-ufw-migrate** container — not inside **finenumbers-ufw-app**. See [Deployment overview](./deployment/overview.md).
 
 ### EACCES running prisma in app container?
 

@@ -72,7 +72,7 @@ Buckets en mémoire — réplique unique uniquement. Voir [Architecture](../arch
 | Paramètre | Exemple | Rôle |
 |-----------|---------|------|
 | **`APP_URL`** | `https://ufw.example.com` | URL navigateur, cookies Better Auth |
-| **NPM → app** | `http://ufw-app:8088` | Trafic Docker interne |
+| **NPM → app** | `http://finenumbers-ufw-app:8088` | Trafic Docker interne |
 
 Ne **pas** définir `APP_URL` sur l'URL interne du conteneur.
 

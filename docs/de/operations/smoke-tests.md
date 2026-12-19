@@ -20,7 +20,7 @@ Verifiziert: Postgres healthy, Migrate Exit 0, App healthy, Health-JSON enthält
 
 ```bash
 docker compose --env-file .env ps
-docker exec ufw-app node -e "fetch('http://127.0.0.1:8088/api/health').then(r=>r.json()).then(console.log)"
+docker exec finenumbers-ufw-app node -e "fetch('http://127.0.0.1:8088/api/health').then(r=>r.json()).then(console.log)"
 ```
 
 ## Browser-Checkliste

@@ -82,7 +82,7 @@ Nein (seit v0.9.2). Scan läuft außerhalb der SSH-Warteschlange.
 
 ### Wo Migrationen ausführen?
 
-Im **migrate**- / **ufw-migrate**-Container — nicht in **ufw-app**. Siehe [Bereitstellungsübersicht](./deployment/overview.md).
+Im **migrate**- / **finenumbers-ufw-migrate**-Container — nicht in **finenumbers-ufw-app**. Siehe [Bereitstellungsübersicht](./deployment/overview.md).
 
 ### EACCES beim Ausführen von Prisma im App-Container?
 

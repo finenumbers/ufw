@@ -19,13 +19,13 @@ Find volume:
 
 ```bash
 docker volume ls | grep ufw
-docker inspect ufw-postgres --format '{{range .Mounts}}{{.Name}}{{end}}'
+docker inspect finenumbers-ufw-postgres --format '{{range .Mounts}}{{.Name}}{{end}}'
 ```
 
 Logical dump (recommended):
 
 ```bash
-docker exec ufw-postgres pg_dump -U ufw ufw | gzip > ufw-$(date +%F).sql.gz
+docker exec finenumbers-ufw-postgres pg_dump -U ufw ufw | gzip > ufw-$(date +%F).sql.gz
 ```
 
 Store dump and `.env` in separate secure locations.

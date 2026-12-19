@@ -4,7 +4,7 @@ Los administradores activan el escaneo externo de puertos mediante variables de 
 
 ## Qué hace
 
-Desde el contenedor **ufw-app**, la app escanea la dirección `host` de cada servidor registrado:
+Desde el contenedor **finenumbers-ufw-app**, la app escanea la dirección `host` de cada servidor registrado:
 
 1. **Naabu** — descubrimiento TCP puertos 1–65535
 2. **Nmap** — detección de servicios en puertos descubiertos

@@ -19,13 +19,13 @@ Encuentre el volumen:
 
 ```bash
 docker volume ls | grep ufw
-docker inspect ufw-postgres --format '{{range .Mounts}}{{.Name}}{{end}}'
+docker inspect finenumbers-ufw-postgres --format '{{range .Mounts}}{{.Name}}{{end}}'
 ```
 
 Volcado lógico (recomendado):
 
 ```bash
-docker exec ufw-postgres pg_dump -U ufw ufw | gzip > ufw-$(date +%F).sql.gz
+docker exec finenumbers-ufw-postgres pg_dump -U ufw ufw | gzip > ufw-$(date +%F).sql.gz
 ```
 
 Almacene volcado y `.env` en ubicaciones seguras separadas.

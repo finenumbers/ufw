@@ -10,9 +10,9 @@ Diese Seite beschreibt den Aufbau von UFW Remote Manager, den Datenfluss und wo 
 
 | Komponente | Rolle |
 |------------|-------|
-| **ufw-app** | Next.js-Anwendung (UI, Server Actions, API-Routen) |
-| **ufw-postgres** | PostgreSQL — Benutzer, verschlüsselte Zugangsdaten, Regeln, Snapshots, Scans, Audit |
-| **ufw-migrate** | Einmal-Container — `prisma migrate deploy` bei jedem Deploy |
+| **finenumbers-ufw-app** | Next.js-Anwendung (UI, Server Actions, API-Routen) |
+| **finenumbers-ufw-postgres** | PostgreSQL — Benutzer, verschlüsselte Zugangsdaten, Regeln, Snapshots, Scans, Audit |
+| **finenumbers-ufw-migrate** | Einmal-Container — `prisma migrate deploy` bei jedem Deploy |
 | **Nginx Proxy Manager** | Externe HTTPS-Terminierung (nicht Teil dieses Stacks) |
 | **Ziel-Linux-Server** | UFW-verwaltete Hosts, erreichbar über SSH |
 
@@ -98,7 +98,7 @@ Die öffentliche URL wird zur **Laufzeit** gesetzt, nicht ins Docker-Image gebac
 - `APP_URL` in `.env` → `BETTER_AUTH_URL` im Container
 - Ein GHCR-Image funktioniert für jede Domain — siehe [GHCR + Compose](./deployment/ghcr-compose.md)
 
-**Wichtig:** `APP_URL` ist die **öffentliche HTTPS-URL**, die der Browser nutzt. NPM leitet an `http://ufw-app:8088` im Docker-Netzwerk weiter — internes HTTP ist beabsichtigt.
+**Wichtig:** `APP_URL` ist die **öffentliche HTTPS-URL**, die der Browser nutzt. NPM leitet an `http://finenumbers-ufw-app:8088` im Docker-Netzwerk weiter — internes HTTP ist beabsichtigt.
 
 ## Datenspeicherung und Verschlüsselung
 

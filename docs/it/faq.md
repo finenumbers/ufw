@@ -82,7 +82,7 @@ No (da v0.9.2). La scansione gira fuori dalla coda SSH.
 
 ### Dove eseguire le migrazioni?
 
-Nel container **migrate** / **ufw-migrate** — non dentro **ufw-app**. Vedi [Panoramica deployment](./deployment/overview.md).
+Nel container **migrate** / **finenumbers-ufw-migrate** — non dentro **finenumbers-ufw-app**. Vedi [Panoramica deployment](./deployment/overview.md).
 
 ### EACCES eseguendo prisma nel container app?
 

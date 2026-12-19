@@ -73,7 +73,7 @@ In-memory buckets — single replica only. See [Architecture](../architecture.md
 | Setting | Example | Purpose |
 |---------|---------|---------|
 | **`APP_URL`** | `https://ufw.example.com` | Browser URL, Better Auth cookies |
-| **NPM → app** | `http://ufw-app:8088` | Internal Docker traffic |
+| **NPM → app** | `http://finenumbers-ufw-app:8088` | Internal Docker traffic |
 
 Do **not** set `APP_URL` to the internal container URL.
 

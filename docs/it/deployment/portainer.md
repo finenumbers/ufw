@@ -43,7 +43,7 @@ docker inspect <npm_container> --format '{{range $k,$v := .NetworkSettings.Netwo
 
 ## Configurare NPM
 
-Forward Proxy Host a `ufw-app:8088` — vedi [Nginx Proxy Manager](./nginx-proxy-manager.md).
+Forward Proxy Host a `finenumbers-ufw-app:8088` — vedi [Nginx Proxy Manager](./nginx-proxy-manager.md).
 
 ## Verifica
 

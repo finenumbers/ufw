@@ -45,7 +45,7 @@ The stack gives the `app` container `NET_ADMIN` and `/dev/net/tun`. Pulling the 
 
 ## Configure NPM
 
-Forward Proxy Host to `ufw-app:8088` — see [Nginx Proxy Manager](./nginx-proxy-manager.md).
+Forward Proxy Host to `finenumbers-ufw-app:8088` — see [Nginx Proxy Manager](./nginx-proxy-manager.md).
 
 ## Verify
 

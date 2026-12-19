@@ -5,7 +5,7 @@ Nginx Proxy Manager (NPM) debe estar **ya instalado** en su host Docker. Este pr
 ## Flujo de tráfico
 
 ```
-Internet → NPM:443 (TLS) → ufw-app:8088 (HTTP, red Docker)
+Internet → NPM:443 (TLS) → finenumbers-ufw-app:8088 (HTTP, red Docker)
 ```
 
 NPM termina HTTPS. La app configura HSTS en producción pero depende de NPM para certificados.
@@ -16,7 +16,7 @@ NPM termina HTTPS. La app configura HSTS en producción pero depende de NPM para
 |-------|-------|
 | Domain Names | Host de `APP_URL` (p. ej. `ufw.example.com`) |
 | Scheme | `http` |
-| Forward Hostname / IP | `ufw-app` |
+| Forward Hostname / IP | `finenumbers-ufw-app` |
 | Forward Port | `8088` |
 | Websockets Support | **Activado** |
 | Block Common Exploits | Recomendado |
@@ -31,7 +31,7 @@ El contenedor de la app debe unirse a la **misma red Docker** que NPM.
 NPM_NETWORK=nginxproxymanager_default
 ```
 
-`docker-compose.prod.yml` adjunta `ufw-app` a la red externa de `$NPM_NETWORK`.
+`docker-compose.prod.yml` adjunta `finenumbers-ufw-app` a la red externa de `$NPM_NETWORK`.
 
 ```bash
 docker network ls | grep -i proxy
@@ -47,9 +47,9 @@ Debe coincidir exactamente con el dominio del Proxy Host NPM (esquema + host). L
 
 ## HTTP interno es intencional
 
-NPM termina TLS. El tráfico NPM → `ufw-app:8088` es HTTP sin cifrar en la red Docker — **por diseño**, no es mala configuración.
+NPM termina TLS. El tráfico NPM → `finenumbers-ufw-app:8088` es HTTP sin cifrar en la red Docker — **por diseño**, no es mala configuración.
 
-**No** configure `APP_URL` a `http://ufw-app:8088`.
+**No** configure `APP_URL` a `http://finenumbers-ufw-app:8088`.
 
 ## TRUST_PROXY
 

@@ -4,7 +4,7 @@ Gli amministratori abilitano la scansione porte esterna via variabili d'ambiente
 
 ## Cosa fa
 
-Dal container **ufw-app**, l'app scansiona l'indirizzo `host` di ogni server registrato:
+Dal container **finenumbers-ufw-app**, l'app scansiona l'indirizzo `host` di ogni server registrato:
 
 1. **Naabu** — discovery TCP porte 1–65535
 2. **Nmap** — rilevamento servizi sulle porte scoperte

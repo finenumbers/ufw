@@ -72,7 +72,7 @@ Bucket in memoria — solo replica singola. Vedi [Architettura](../architecture.
 | Impostazione | Esempio | Scopo |
 |---------|---------|---------|
 | **`APP_URL`** | `https://ufw.example.com` | URL browser, cookie Better Auth |
-| **NPM → app** | `http://ufw-app:8088` | Traffico Docker interno |
+| **NPM → app** | `http://finenumbers-ufw-app:8088` | Traffico Docker interno |
 
 **Non** impostate `APP_URL` all'URL interno del container.
 

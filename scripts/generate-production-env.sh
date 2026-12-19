@@ -60,7 +60,7 @@ Next steps:
   1. Deploy with Portainer (deploy/portainer.stack.yml) or:
        docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.ghcr.yml --env-file ${TARGET_FILE} pull
        docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.ghcr.yml --env-file ${TARGET_FILE} up -d
-  2. Configure NPM Proxy Host → ufw-app:8088
+  2. Configure NPM Proxy Host → finenumbers-ufw-app:8088
   3. Run: ./scripts/smoke-production.sh --env-file ${TARGET_FILE} --ghcr --app-url ${APP_URL}
   4. Open ${APP_URL}/setup and create the admin account
 

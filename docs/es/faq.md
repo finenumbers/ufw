@@ -82,7 +82,7 @@ No (desde v0.9.2). El escaneo corre fuera de la cola SSH.
 
 ### ¿Dónde ejecutar migraciones?
 
-En el contenedor **migrate** / **ufw-migrate** — no dentro de **ufw-app**. Consulte [Resumen de despliegue](./deployment/overview.md).
+En el contenedor **migrate** / **finenumbers-ufw-migrate** — no dentro de **finenumbers-ufw-app**. Consulte [Resumen de despliegue](./deployment/overview.md).
 
 ### ¿EACCES al ejecutar prisma en el contenedor app?
 
